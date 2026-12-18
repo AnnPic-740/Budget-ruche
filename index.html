@@ -177,7 +177,7 @@
   <div class="dlg-body">
     <p class="small" style="margin-top:0">Prestations de la startup affichée. Le TJM se saisit dans les déclarations mensuelles ; ici on gère qui travaille, pour quel attributaire, et avec quel markup.</p>
     <table class="presta-table">
-      <thead><tr><th>Personne</th><th>Attributaire</th><th>Type</th><th>Markup %</th><th>TJM HT (nouvelles décl.)</th><th>Fin</th><th></th></tr></thead>
+      <thead><tr><th>Personne</th><th>Rôle</th><th>Attributaire</th><th>Type</th><th>Markup %</th><th>TJM HT (nouvelles décl.)</th><th>Fin</th><th></th></tr></thead>
       <tbody id="prestaRows"></tbody>
     </table>
     <button class="btn secondary" id="addPrestaRow" style="margin-top:12px">+ Ajouter une prestation</button>
@@ -189,6 +189,7 @@
   <div class="dlg-foot"><button class="btn secondary" data-close>Annuler</button><button class="btn" id="savePresta">Enregistrer</button></div>
 </dialog>
 
+<datalist id="rolesList"></datalist>
 <!-- Ajouter / modifier un bon (Table_Bon_de_commande + Table_Ventilation) -->
 <dialog id="bonDlg">
   <div class="dlg-head"><h2 style="margin:0" id="bonDlgTitle">Ajouter un bon de commande</h2><button class="close" data-close aria-label="Fermer">×</button></div>
@@ -222,6 +223,8 @@ const CFG = {
   // Colonne de frais (sans markup) dans Table_Suivi_mensuel : absente pour l'instant.
   // Si vous l'ajoutez dans Grist (type Numérique), la ligne « Frais sans markup » apparaît et devient modifiable.
   COL_FRAIS: "Frais",
+  // Colonne « Rôle » de Table_Prestation, affichée dans le bloc Équipe
+  COL_ROLE: "Role",
 };
 const MOIS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 
@@ -287,9 +290,9 @@ const demo = (() => {
     personnes: [1, 2, 3].map((i) => ({ id: i, Prenom: "Nom", Nom: "personne " + i, Prenom_Nom: "Nom personne " + i, Inactif: false })),
     entreprises: [{ id: 1, Nom: "Attributaire A" }, { id: 2, Nom: "Attributaire B" }, { id: 3, Nom: "Attributaire C" }],
     prestations: [
-      { id: 1, Prestataire: 1, Attributaire: 1, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Date_fin: null },
-      { id: 2, Prestataire: 2, Attributaire: 2, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Date_fin: null },
-      { id: 3, Prestataire: 3, Attributaire: 3, Produit: 1, Markup: 0.15, Type_de_marche: "Mentorat", Date_fin: null },
+      { id: 1, Prestataire: 1, Attributaire: 1, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Role: "Développeur", Date_fin: null },
+      { id: 2, Prestataire: 2, Attributaire: 2, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Role: "Designer", Date_fin: null },
+      { id: 3, Prestataire: 3, Attributaire: 3, Produit: 1, Markup: 0.15, Type_de_marche: "Mentorat", Role: "Coach", Date_fin: null },
     ],
     suivi: [],
     bdc: [
@@ -461,7 +464,7 @@ function render() {
   $("#team").innerHTML = c.team.map((p) => {
     const tjm = lastTJM(p.id);
     return `<div class="member"><div class="name">${esc(personneNom(p.Prestataire))}</div>
-      <div class="meta">${esc(p.Type_de_marche === "Realisation" ? "Réalisation" : p.Type_de_marche || "")}<br>${esc(entrepriseNom(p.Attributaire))}<br>Markup ${pct(p.Markup || 0)}</div>
+      <div class="meta">${esc(p[CFG.COL_ROLE] || "Rôle non renseigné")}<br>${esc(entrepriseNom(p.Attributaire))}<br>Markup ${pct(p.Markup || 0)}</div>
       <div class="tjm">${tjm ? eur(tjm * (1 + (p.Markup || 0)) * CFG.TVA) + " TTC" : "TJM à saisir"}</div></div>`;
   }).join("") || `<div class="empty">Aucune prestation pour cette startup.</div>`;
 
@@ -550,6 +553,7 @@ function prestaRow(p = {}) {
   tr.dataset.id = p.id || "";
   tr.innerHTML = `
     <td><select data-f="Prestataire">${p.id ? "" : '<option value="">— choisir —</option><option value="new">+ Nouvelle personne</option>'}${selectHtml(persons, p.Prestataire)}</select></td>
+    <td><input data-f="${CFG.COL_ROLE}" list="rolesList" value="${esc(p[CFG.COL_ROLE] || "")}" style="width:130px"></td>
     <td><select data-f="Attributaire"><option value=""></option>${selectHtml(ents, p.Attributaire)}</select></td>
     <td><select data-f="Type_de_marche">${selectHtml([["Realisation", "Réalisation"], ["Mentorat", "Mentorat"]], p.Type_de_marche || "Realisation")}</select></td>
     <td><input data-f="Markup" type="number" step="0.1" min="0" value="${p.id ? Math.round((p.Markup || 0) * 1000) / 10 : 13}" style="width:70px"></td>
@@ -560,6 +564,8 @@ function prestaRow(p = {}) {
 }
 $("#manageBtn").onclick = () => {
   const c = compute();
+  const roles = [...new Set(data.prestations.map((p) => p[CFG.COL_ROLE]).filter(Boolean))].sort();
+  $("#rolesList").innerHTML = roles.map((r) => `<option value="${esc(r)}">`).join("");
   $("#prestaRows").replaceChildren(...c.team.map(prestaRow));
   $("#newPersonBox").style.display = "none";
   $("#prestaDlg").showModal();
@@ -574,6 +580,7 @@ $("#savePresta").onclick = async () => {
   for (const tr of $("#prestaRows").children) {
     const f = (k) => tr.querySelector(`[data-f="${k}"]`).value;
     const rec = {
+      [CFG.COL_ROLE]: f(CFG.COL_ROLE).trim(),
       Attributaire: f("Attributaire") ? +f("Attributaire") : 0,
       Type_de_marche: f("Type_de_marche"),
       Markup: Number(f("Markup") || 0) / 100,
@@ -582,7 +589,7 @@ $("#savePresta").onclick = async () => {
     const id = +tr.dataset.id;
     if (id) {
       const old = byId("prestations", id);
-      if (Object.keys(rec).some((k) => (old[k] ?? null) !== rec[k])) updates.push(["UpdateRecord", CFG.T.prestations, id, rec]);
+      if (Object.keys(rec).some((k) => (old[k] ?? "") !== (rec[k] ?? ""))) updates.push(["UpdateRecord", CFG.T.prestations, id, rec]);
     } else if (f("Prestataire")) creations.push({ rec, personne: f("Prestataire"), tjm: Number(f("TJM") || 0) });
   }
   $("#prestaDlg").close();
@@ -663,14 +670,15 @@ $("#periodSel").onchange = (e) => { comiteId = +e.target.value; render(); };
 $("#exportBtn").onclick = () => {
   const c = compute();
   const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = [["Personne", "Attributaire", "Ligne", ...c.months.map(ymLabel), "Total"]];
+  const lines = [["Personne", "Rôle", "Attributaire", "Ligne", ...c.months.map(ymLabel), "Total"]];
   for (const p of c.team) {
     const ds = c.months.map((ym) => c.decls.filter((d) => d.Prestation === p.id && declYM(d) === ym));
     const j = ds.map((l) => sum(l.map((d) => d.NB_jours))), pr = ds.map((l) => sum(l.map(montantDecl))), f = ds.map((l) => sum(l.map(fraisDecl)));
     const n = personneNom(p.Prestataire), a = entrepriseNom(p.Attributaire);
-    lines.push([n, a, "Jours facturés", ...j, sum(j)], [n, a, "Prestations TTC", ...pr, sum(pr)], [n, a, "Frais sans markup", ...f, sum(f)]);
+    const r = p[CFG.COL_ROLE] || "";
+    lines.push([n, r, a, "Jours facturés", ...j, sum(j)], [n, r, a, "Prestations TTC", ...pr, sum(pr)], [n, r, a, "Frais sans markup", ...f, sum(f)]);
   }
-  lines.push(["", "", "Total TTC", ...c.monthTotals, c.totalConso]);
+  lines.push(["", "", "", "Total TTC", ...c.monthTotals, c.totalConso]);
   lines.push([], ["Bon de commande", "Attributaire", "Montant TTC (part startup)", "Consommation TTC", "Solde TTC", "Consommé"]);
   for (const b of c.bons) lines.push([b.bdc.Nom, entrepriseNom(b.attributaire), b.montant, b.conso, b.solde, (b.ratio * 100).toFixed(1) + " %"]);
   const csv = "\ufeff" + lines.map((l) => l.map((v) => (typeof v === "number" ? String(Math.round(v * 100) / 100).replace(".", ",") : q(v))).join(";")).join("\r\n");
