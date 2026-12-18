@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suivi budgétaire · semestre</title>
+<script src="https://grist.numerique.gouv.fr/grist-plugin-api.js"></script>
+<style>
+  @font-face { font-family: "Marianne"; font-weight: 400; font-display: swap;
+    src: url("https://cdn.jsdelivr.net/npm/@gouvfr/dsfr@1.12.1/dist/fonts/Marianne-Regular.woff2") format("woff2"); }
+  @font-face { font-family: "Marianne"; font-weight: 500; font-display: swap;
+    src: url("https://cdn.jsdelivr.net/npm/@gouvfr/dsfr@1.12.1/dist/fonts/Marianne-Medium.woff2") format("woff2"); }
+  @font-face { font-family: "Marianne"; font-weight: 700; font-display: swap;
+    src: url("https://cdn.jsdelivr.net/npm/@gouvfr/dsfr@1.12.1/dist/fonts/Marianne-Bold.woff2") format("woff2"); }
+
+  :root {
+    --blue: #000091; --blue-hover: #1212ff;
+    --text: #161616; --muted: #666; --line: #ddd; --grey-bg: #f6f6f6; --dark: #3a3a3a;
+    --ok-bg: #b8fec9; --ok: #18753c; --ko-bg: #ffe9e9; --ko: #ce0500; --warn: #b34000;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: Marianne, Arial, sans-serif; color: var(--text); background: #fff; }
+  .page { max-width: 1140px; margin: 0 auto; padding: 48px 32px 64px; }
+  h1 { font-size: 30px; margin: 0 0 12px; font-weight: 700; }
+  h2 { font-size: 22px; margin: 0 0 10px; font-weight: 700; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .small { font-size: 12px; color: var(--muted); }
+
+  header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; flex-wrap: wrap; margin-bottom: 36px; }
+  .period { display: flex; align-items: flex-end; gap: 24px; }
+  .period label { display: block; font-size: 15px; margin-bottom: 8px; }
+  select, input, textarea { font: inherit; }
+  .select { appearance: none; background: #eee url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23161616' stroke-width='1.6' fill='none'/%3E%3C/svg%3E") no-repeat right 14px center;
+    border: 0; border-bottom: 2px solid var(--dark); border-radius: 4px 4px 0 0; padding: 8px 40px 8px 14px; font-size: 15px; min-width: 280px; }
+  .btn { border: 1px solid var(--blue); background: var(--blue); color: #fff; padding: 6px 12px; font-size: 14px; cursor: pointer; font-family: inherit; }
+  .btn:hover { background: var(--blue-hover); }
+  .btn.secondary { background: #fff; color: var(--blue); }
+  .btn.secondary:hover { background: #f0f0ff; }
+  .btn.danger { background: #fff; color: var(--ko); border-color: var(--ko); }
+
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 16px; margin-bottom: 36px; }
+  .kpi { border: 1px solid var(--line); border-bottom: 4px solid var(--dark); padding: 22px 16px; text-align: center; min-height: 200px; }
+  .kpi .val { font-size: 26px; font-weight: 700; margin: 4px 0 10px; }
+  .kpi .lbl { font-weight: 500; font-size: 13.5px; line-height: 1.6; }
+  .kpi .hint { font-size: 11.5px; color: var(--muted); margin-top: 14px; line-height: 1.6; }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; }
+  .tag.ok { background: var(--ok-bg); color: var(--ok); }
+  .tag.ko { background: var(--ko-bg); color: var(--ko); }
+  .tag.neutral { background: #eee; color: var(--muted); }
+  .kpi .alert { background: var(--ko-bg); color: var(--ko); font-weight: 700; font-size: 11.5px; padding: 4px 6px; line-height: 1.6; text-transform: uppercase; margin-bottom: 40px; }
+  .kpi .alert.ok { background: var(--ok-bg); color: var(--ok); }
+
+  .team { background: var(--grey-bg); padding: 20px 24px 16px; margin-bottom: 48px; }
+  .team-head { display: flex; justify-content: space-between; align-items: flex-start; }
+  .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 16px; margin-top: 18px; }
+  .member .name { font-weight: 500; font-size: 15px; margin-bottom: 4px; }
+  .member .meta { font-size: 13.5px; line-height: 1.7; color: #3a3a3a; }
+  .member .tjm { font-size: 18px; font-weight: 700; margin-top: 12px; }
+
+  section { margin-bottom: 56px; }
+  .table-wrap { overflow-x: auto; margin-top: 24px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  thead th { background: #eee; text-align: left; font-weight: 400; padding: 18px 12px; border-bottom: 1px solid var(--dark); vertical-align: middle; }
+  td { padding: 6px 12px; vertical-align: middle; }
+  .decl tbody.person td { padding-top: 6px; padding-bottom: 6px; }
+  .decl tbody.person tr:first-child td { padding-top: 14px; }
+  .decl tbody.person tr:last-child td { padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .decl .pname { font-weight: 700; font-size: 13px; }
+  .decl .rowlbl { color: #3a3a3a; font-size: 11.5px; }
+  .decl .total-col { font-weight: 400; }
+  .decl tr.sum td { background: var(--grey-bg); font-weight: 700; padding: 14px 12px; }
+  .decl tr.gap td { padding: 14px 12px; border-bottom: 1px solid var(--line); }
+  .badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 3px; }
+  .badge.pos { background: var(--ok-bg); color: var(--ok); }
+  .badge.neg { background: var(--ko-bg); color: var(--ko); }
+  .editable { cursor: pointer; border-radius: 3px; padding: 2px 4px; margin-left: -4px; }
+  .editable:hover { background: #e3e3fd; }
+  .readonly .editable { cursor: default; }
+  .readonly .editable:hover { background: none; }
+  .cell-input { width: 64px; padding: 2px 4px; border: 1px solid var(--blue); font-size: 12.5px; }
+  .notes { font-size: 11.5px; color: var(--muted); margin-top: 18px; line-height: 1.8; }
+
+  .bons td { padding: 14px 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; }
+  .bons .num { font-weight: 700; }
+  .bons .solde { color: var(--blue); font-weight: 700; }
+  .bons .pct { color: var(--warn); font-weight: 700; }
+  .bar { height: 5px; background: #e5e5f4; margin-top: 10px; width: 180px; }
+  .bar > div { height: 100%; background: var(--blue); }
+  .bar.over > div { background: var(--ko); }
+  .bons tr.sum td { background: var(--grey-bg); font-weight: 700; border-bottom: 1px solid var(--dark); }
+  .row-actions button { background: none; border: 0; color: var(--blue); cursor: pointer; font-size: 12px; text-decoration: underline; padding: 0; }
+
+  .section-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  .empty { padding: 24px 12px; color: var(--muted); font-style: italic; }
+
+  .banner { padding: 10px 14px; margin-bottom: 24px; font-size: 13px; border-left: 4px solid var(--blue); background: #f0f0ff; }
+  .banner.err { border-color: var(--ko); background: var(--ko-bg); }
+  .banner button { margin-left: 12px; }
+
+  dialog { border: 0; padding: 0; width: min(760px, 94vw); box-shadow: 0 8px 32px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(22,22,22,.55); }
+  .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 20px 24px 0; }
+  .dlg-body { padding: 16px 24px; max-height: 65vh; overflow: auto; }
+  .dlg-foot { padding: 0 24px 20px; display: flex; justify-content: flex-end; gap: 8px; }
+  .close { background: none; border: 0; font-size: 22px; cursor: pointer; color: var(--blue); }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  .field label { display: block; font-size: 13px; margin-bottom: 4px; }
+  .field input, .field select { width: 100%; padding: 7px 10px; background: #eee; border: 0; border-bottom: 2px solid var(--dark); border-radius: 4px 4px 0 0; }
+  .field.full { grid-column: 1 / -1; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 13px; }
+  .presta-table input { width: 100%; padding: 5px 6px; border: 1px solid #ccc; font-size: 12.5px; }
+  .presta-table td { padding: 4px; }
+  .presta-table th { padding: 8px 4px; }
+
+  @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+  @media print { .btn, .row-actions, .banner { display: none !important; } }
+</style>
+</head>
+<body>
+<div class="page" id="app">
+  <div id="banner"></div>
+
+  <header>
+    <div>
+      <h1 id="startup">Chargement…</h1>
+      <div class="sub">Suivi budgétaire · semestre</div>
+    </div>
+    <div class="period">
+      <div>
+        <label for="startupSel">Startup</label>
+        <select id="startupSel" class="select" style="min-width:200px"></select>
+      </div>
+      <div>
+        <label for="periodSel">Période de suivi (comité)</label>
+        <select id="periodSel" class="select"></select>
+      </div>
+      <button class="btn secondary" id="exportBtn">Exporter</button>
+    </div>
+  </header>
+
+  <div class="kpis" id="kpis"></div>
+
+  <div class="team">
+    <div class="team-head">
+      <div>
+        <h2>Equipe</h2>
+        <div class="sub">TJM TTC - markup inclus</div>
+      </div>
+      <button class="btn" id="manageBtn">Gérer les prestataires</button>
+    </div>
+    <div class="team-grid" id="team"></div>
+  </div>
+
+  <section>
+    <h2>Déclarations mensuelles</h2>
+    <div class="sub" style="font-size:13.5px;color:#3a3a3a">Consultez les jours facturés et les frais sans markup pour chaque personne. <span class="small" id="editHint">Cliquez sur un nombre de jours pour le modifier.</span></div>
+    <div class="table-wrap"><table class="decl" id="declTable"></table></div>
+    <div class="notes" id="declNotes"></div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <div>
+        <h2>Consommation des bons en cours</h2>
+        <div class="sub" style="font-size:13.5px;color:#3a3a3a">Solde = montant du bon – consommation totale TTC du bénéficiaire.</div>
+      </div>
+      <button class="btn" id="addBonBtn">Ajouter un bon de commande</button>
+    </div>
+    <div class="table-wrap"><table class="bons" id="bonsTable"></table></div>
+    <div class="notes" id="bonsNotes"></div>
+  </section>
+</div>
+
+<!-- Gérer les prestataires (Table_Prestation) -->
+<dialog id="prestaDlg">
+  <div class="dlg-head"><h2 style="margin:0">Gérer les prestataires</h2><button class="close" data-close aria-label="Fermer">×</button></div>
+  <div class="dlg-body">
+    <p class="small" style="margin-top:0">Prestations de la startup affichée. Le TJM se saisit dans les déclarations mensuelles ; ici on gère qui travaille, pour quel attributaire, et avec quel markup.</p>
+    <table class="presta-table">
+      <thead><tr><th>Personne</th><th>Attributaire</th><th>Type</th><th>Markup %</th><th>TJM HT (nouvelles décl.)</th><th>Fin</th><th></th></tr></thead>
+      <tbody id="prestaRows"></tbody>
+    </table>
+    <button class="btn secondary" id="addPrestaRow" style="margin-top:12px">+ Ajouter une prestation</button>
+    <div id="newPersonBox" style="margin-top:16px;display:none" class="form-grid">
+      <div class="field"><label>Prénom (nouvelle personne)</label><input id="newPrenom"></div>
+      <div class="field"><label>Nom</label><input id="newNom"></div>
+    </div>
+  </div>
+  <div class="dlg-foot"><button class="btn secondary" data-close>Annuler</button><button class="btn" id="savePresta">Enregistrer</button></div>
+</dialog>
+
+<!-- Ajouter / modifier un bon (Table_Bon_de_commande + Table_Ventilation) -->
+<dialog id="bonDlg">
+  <div class="dlg-head"><h2 style="margin:0" id="bonDlgTitle">Ajouter un bon de commande</h2><button class="close" data-close aria-label="Fermer">×</button></div>
+  <div class="dlg-body">
+    <div class="form-grid">
+      <div class="field full"><label>Nom du bon</label><input id="bonNom" placeholder="Équipe produit janvier – juin 2027"></div>
+      <div class="field"><label>N° Chorus (facultatif)</label><input id="bonChorus"></div>
+      <div class="field"><label>Attributaire</label><select id="bonAttr"></select></div>
+      <div class="field"><label>Marché</label><select id="bonMarche"></select></div>
+      <div class="field"><label>Montant total du bon TTC (€)</label><input id="bonMontant" type="number" step="0.01" min="0"></div>
+      <div class="field"><label>Part ventilée sur cette startup TTC (€)</label><input id="bonVentil" type="number" step="0.01" min="0"></div>
+    </div>
+    <p class="small" id="bonEditNote" style="display:none">Ce bon peut être ventilé sur plusieurs startups : seuls son nom, son n° Chorus et la part de cette startup sont modifiés ici.</p>
+  </div>
+  <div class="dlg-foot"><button class="btn danger" id="delBon" style="margin-right:auto;display:none">Désactiver la ventilation</button><button class="btn secondary" data-close>Annuler</button><button class="btn" id="saveBon">Enregistrer</button></div>
+</dialog>
+
+<script>
+/* =====================================================================
+   Correspondance avec le document Grist « Pollen – Outil suivi budget ».
+   Si une table ou une colonne est renommée dans Grist, modifiez ce bloc.
+   ===================================================================== */
+const CFG = {
+  ALERTE_SEUIL: 0.9,   // alerte quand un bon est consommé à 90 % ou plus
+  TVA: 1.2,
+  T: {
+    produits: "Table_Produit", comites: "Table_Comites", budgets: "Budgets_startup",
+    personnes: "Table_Prestataire", prestations: "Table_Prestation", suivi: "Table_Suivi_mensuel",
+    entreprises: "Table_Entreprise", bdc: "Table_Bon_de_commande", ventilations: "Table_Ventilation",
+  },
+  // Colonne de frais (sans markup) dans Table_Suivi_mensuel : absente pour l'instant.
+  // Si vous l'ajoutez dans Grist (type Numérique), la ligne « Frais sans markup » apparaît et devient modifiable.
+  COL_FRAIS: "Frais",
+};
+const MOIS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
+
+/* ---------------------------- Utilitaires ---------------------------- */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const nf = new Intl.NumberFormat("fr-FR", { maximumFractionDigits: 2 });
+const eur = (n) => nf.format(Math.round((n || 0) * 10) / 10) + " €";
+const eur0 = (n) => nf.format(Math.round(n || 0)) + " €";
+const pct = (x) => nf.format(Math.round(x * 1000) / 10) + " %";
+const sum = (a) => a.reduce((x, y) => x + (y || 0), 0);
+const MOIS = ["Janv.", "Févr.", "Mars", "Avr.", "Mai", "Juin", "Juil.", "Août", "Sept.", "Oct.", "Nov.", "Déc."];
+const ymLabel = (ym) => `${MOIS[ym % 12]} ${Math.floor(ym / 12)}`;
+const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+const moisIndex = (name) => MOIS_FR.findIndex((m) => norm(m) === norm(name));
+// Une ligne de suivi mensuel -> mois absolu (année*12 + mois), ou null
+const declYM = (d) => { const m = moisIndex(d.Mois), y = parseInt(d.Annee, 10); return m >= 0 && y ? y * 12 + m : null; };
+const ymNow = () => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth(); };
+const ymToSec = (ym) => Date.UTC(Math.floor(ym / 12), ym % 12, 1) / 1000;
+const secToYM = (s) => { const d = new Date(s * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
+const refList = (v) => Array.isArray(v) ? (v[0] === "L" ? v.slice(1) : v) : [];
+
+function toRows(cols) {
+  if (!cols || !cols.id) return [];
+  const keys = Object.keys(cols);
+  return cols.id.map((_, i) => Object.fromEntries(keys.map((k) => [k, cols[k][i]])));
+}
+
+/* ------------------------- Couche d'accès Grist ------------------------- */
+const inGrist = window.parent !== window && typeof grist !== "undefined";
+let canWrite = true;
+let denied = [];
+
+const store = {
+  async load() {
+    if (!inGrist) return demo.load();
+    denied = [];
+    const out = {};
+    await Promise.all(Object.entries(CFG.T).map(async ([key, table]) => {
+      try { out[key] = toRows(await grist.docApi.fetchTable(table)); }
+      catch (e) { out[key] = []; denied.push(table); }
+    }));
+    return out;
+  },
+  async apply(actions) {
+    if (!inGrist) return demo.apply(actions);
+    return grist.docApi.applyUserActions(actions);
+  },
+};
+
+/* --------------- Données de démonstration (hors de Grist) --------------- */
+const demo = (() => {
+  const db = {
+    produits: [{ id: 1, Nom: "Nom de la startup" }],
+    comites: [
+      { id: 1, Nom: "automne-hiver 2026", Annee: ["L", "2026"], Mois: ["L", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"] },
+      { id: 2, Nom: "printemps-été 2027", Annee: ["L", "2027"], Mois: ["L", "Janvier", "Février", "Mars", "Avril", "Mai", "Juin"] },
+    ],
+    budgets: [
+      { id: 1, Startup: 1, Comite: 1, Budget_valide_comite: 23000 },
+      { id: 2, Startup: 1, Comite: 2, Budget_valide_comite: 90000 },
+    ],
+    personnes: [1, 2, 3].map((i) => ({ id: i, Prenom: "Nom", Nom: "personne " + i, Prenom_Nom: "Nom personne " + i, Inactif: false })),
+    entreprises: [{ id: 1, Nom: "Attributaire A" }, { id: 2, Nom: "Attributaire B" }, { id: 3, Nom: "Attributaire C" }],
+    prestations: [
+      { id: 1, Prestataire: 1, Attributaire: 1, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Date_fin: null },
+      { id: 2, Prestataire: 2, Attributaire: 2, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Date_fin: null },
+      { id: 3, Prestataire: 3, Attributaire: 3, Produit: 1, Markup: 0.15, Type_de_marche: "Mentorat", Date_fin: null },
+    ],
+    suivi: [],
+    bdc: [
+      { id: 1, Nom: "BC-2027-001", Numero_Chorus: "", Attributaire: 1, Marche: "Produit 2026 - 2030", Montant: 12000, Annule: false, Cloture: false },
+      { id: 2, Nom: "BC-2027-002", Numero_Chorus: "", Attributaire: 2, Marche: "Produit 2026 - 2030", Montant: 52500, Annule: false, Cloture: false },
+      { id: 3, Nom: "BC-2027-003", Numero_Chorus: "", Attributaire: 3, Marche: "Mentorat", Montant: 25500, Annule: false, Cloture: false },
+    ],
+    ventilations: [
+      { id: 1, Bon_de_commande: 1, Produit: 1, Montant: 12000, Desactivee: false },
+      { id: 2, Bon_de_commande: 2, Produit: 1, Montant: 52500, Desactivee: false },
+      { id: 3, Bon_de_commande: 3, Produit: 1, Montant: 25500, Desactivee: false },
+    ],
+  };
+  const tjm = { 1: 600, 2: 700, 3: 650 };
+  const jours = { 1: [2, 3, 2, 2, 3, 2], 2: [8, 9, 10, 8, 10, 9], 3: [4, 5, 4, 6, 4, 5] };
+  let n = 1;
+  for (const [pid, js] of Object.entries(jours)) js.forEach((j, i) => db.suivi.push({ id: n++, Prestation: +pid, NB_jours: j, Mois: MOIS_FR[i], Annee: "2027", TJM: tjm[pid] }));
+  const keyOf = Object.fromEntries(Object.entries(CFG.T).map(([k, t]) => [t, k]));
+  const formulas = () => db.suivi.forEach((d) => {
+    const p = db.prestations.find((x) => x.id === d.Prestation);
+    d.Total_HT = (d.TJM || 0) * (d.NB_jours || 0);
+    d.Total_TTC_Avec_Markup = (1 + (p?.Markup || 0)) * d.Total_HT * CFG.TVA;
+  });
+  formulas();
+  return {
+    load: async () => structuredClone(db),
+    apply: async (actions) => {
+      const ret = [];
+      for (const [op, t, id, rec] of actions) {
+        const rows = db[keyOf[t]];
+        if (op === "AddRecord") { const nid = Math.max(0, ...rows.map((r) => r.id)) + 1; rows.push({ ...rec, id: nid }); ret.push(nid); }
+        if (op === "UpdateRecord") { Object.assign(rows.find((r) => r.id === id), rec); ret.push(null); }
+      }
+      formulas();
+      return { retValues: ret };
+    },
+  };
+})();
+
+/* ------------------------------ État & calculs ------------------------------ */
+let data = null;
+let startupId = null, comiteId = null;
+
+const byId = (list, id) => data[list].find((r) => r.id === id);
+const entrepriseNom = (id) => byId("entreprises", id)?.Nom || (id ? `Attributaire n°${id}` : "—");
+const personneNom = (id) => { const p = byId("personnes", id); return p ? (p.Prenom_Nom || `${p.Prenom || ""} ${p.Nom || ""}`.trim()) : "—"; };
+const montantDecl = (d) => {
+  if (typeof d.Total_TTC_Avec_Markup === "number") return d.Total_TTC_Avec_Markup;
+  const p = byId("prestations", d.Prestation);
+  return (1 + (p?.Markup || 0)) * (d.TJM || 0) * (d.NB_jours || 0) * CFG.TVA;
+};
+const fraisDecl = (d) => Number(d[CFG.COL_FRAIS]) || 0;
+const hasFrais = () => data.suivi.some((d) => CFG.COL_FRAIS in d);
+
+// Mois d'un comité : liste de noms de mois + liste d'années ; l'année avance quand le mois « recule »
+function monthsOfComite(c) {
+  if (!c) return [];
+  const mois = refList(c.Mois).map(moisIndex).filter((m) => m >= 0);
+  const annees = refList(c.Annee).map((a) => parseInt(a, 10)).filter(Boolean).sort();
+  if (!mois.length || !annees.length) return [];
+  let y = annees[0], prev = -1;
+  return mois.map((m) => { if (m < prev) y++; prev = m; return y * 12 + m; });
+}
+function comitesSorted() {
+  return data.comites.map((c) => ({ ...c, months: monthsOfComite(c) }))
+    .filter((c) => c.months.length).sort((a, b) => a.months[0] - b.months[0]);
+}
+const budgetOf = (sid, cid) => data.budgets.find((b) => b.Startup === sid && b.Comite === cid);
+
+function lastTJM(prestaId) {
+  const ds = data.suivi.filter((d) => d.Prestation === prestaId && d.TJM).sort((a, b) => (declYM(b) || 0) - (declYM(a) || 0));
+  return ds[0]?.TJM || pendingTJM[prestaId] || 0;
+}
+// TJM saisi à la création d'une prestation, utilisé pour sa première déclaration
+const pendingTJM = {};
+
+function compute() {
+  const comites = comitesSorted();
+  const c = comites.find((x) => x.id === comiteId) || comites.at(-1);
+  const months = c?.months || [];
+  const ymSet = new Set(months);
+  const prestas = data.prestations.filter((p) => p.Produit === startupId);
+  const prestaIds = new Set(prestas.map((p) => p.id));
+  const declsStartup = data.suivi.filter((d) => prestaIds.has(d.Prestation));
+  const decls = declsStartup.filter((d) => ymSet.has(declYM(d)));
+
+  // Équipe : prestations actives sur la période (déclaration sur la période, ou pas de date de fin antérieure)
+  const team = prestas.filter((p) => decls.some((d) => d.Prestation === p.id) || !p.Date_fin || secToYM(p.Date_fin) >= (months[0] ?? 0));
+
+  const monthTotals = months.map((ym) => sum(decls.filter((d) => declYM(d) === ym).map((d) => montantDecl(d) + fraisDecl(d))));
+  const totalConso = sum(monthTotals);
+  const totalJours = sum(decls.map((d) => d.NB_jours));
+  const b = budgetOf(startupId, c?.id);
+  const budget = b?.Budget_valide_comite || 0;
+  const projMois = months.length ? budget / months.length : 0;
+
+  // Budget restant de la période précédente = budget du comité précédent − consommation déclarée sur ses mois
+  const idx = comites.indexOf(c);
+  const prevC = idx > 0 ? comites[idx - 1] : null;
+  let reportPrec = null;
+  if (prevC) {
+    const pb = budgetOf(startupId, prevC.id);
+    const prevSet = new Set(prevC.months);
+    if (pb) reportPrec = (pb.Budget_valide_comite || 0) - sum(declsStartup.filter((d) => prevSet.has(declYM(d))).map((d) => montantDecl(d) + fraisDecl(d)));
+  }
+
+  // Bons : ventilations actives de la startup sur des BDC non annulés / non clôturés.
+  // Consommation : déclarations des prestations du même attributaire, imputées dans l'ordre chronologique
+  // sur les bons de cet attributaire (le plus ancien d'abord), pour ne pas compter deux fois.
+  const vents = data.ventilations
+    .filter((v) => v.Produit === startupId && !v.Desactivee)
+    .map((v) => ({ v, bdc: byId("bdc", v.Bon_de_commande) }))
+    .filter(({ bdc }) => bdc && !bdc.Annule && !bdc.Cloture)
+    .sort((a, b) => a.bdc.id - b.bdc.id);
+  const bons = vents.map(({ v, bdc }) => ({
+    id: v.id, v, bdc, montant: v.Montant || 0, attributaire: bdc.Attributaire, conso: 0,
+    personnes: [...new Set(prestas.filter((p) => p.Attributaire === bdc.Attributaire).map((p) => p.Prestataire))],
+  }));
+  const byAttr = {};
+  for (const bn of bons) (byAttr[bn.attributaire] ||= []).push(bn);
+  for (const [attr, list] of Object.entries(byAttr)) {
+    const ds = declsStartup.filter((d) => byId("prestations", d.Prestation)?.Attributaire === +attr)
+      .sort((a, b) => (declYM(a) || 0) - (declYM(b) || 0));
+    let reste = sum(ds.map((d) => montantDecl(d) + fraisDecl(d)));
+    list.forEach((bn, i) => {
+      const part = i === list.length - 1 ? reste : Math.min(reste, bn.montant);
+      bn.conso = part; reste -= part;
+    });
+  }
+  bons.forEach((bn) => { bn.solde = bn.montant - bn.conso; bn.ratio = bn.montant ? bn.conso / bn.montant : 0; });
+
+  return { c, comites, months, team, decls, monthTotals, totalConso, totalJours, budget, budgetRow: b, projMois, reportPrec, prevC, bons };
+}
+
+/* ------------------------------ Rendu ------------------------------ */
+function render() {
+  $("#app").classList.toggle("readonly", !canWrite);
+  ["#manageBtn", "#addBonBtn"].forEach((s) => ($(s).style.display = canWrite ? "" : "none"));
+  $("#editHint").style.display = canWrite ? "" : "none";
+
+  // Sélecteurs
+  const prods = [...data.produits].sort((a, b) => String(a.Nom).localeCompare(String(b.Nom), "fr"));
+  $("#startupSel").innerHTML = prods.map((p) => `<option value="${p.id}">${esc(p.Nom)}</option>`).join("") || `<option>Aucune startup</option>`;
+  if (startupId) $("#startupSel").value = startupId;
+
+  const c = compute();
+  $("#periodSel").innerHTML = c.comites.map((x) => {
+    const a = x.months[0], z = x.months.at(-1);
+    return `<option value="${x.id}">${esc(x.Nom)} · ${MOIS[a % 12]} ${Math.floor(a / 12)} – ${MOIS[z % 12]} ${Math.floor(z / 12)} · ${x.months.length} mois</option>`;
+  }).join("") || `<option>Aucun comité</option>`;
+  if (c.c) $("#periodSel").value = c.c.id;
+  $("#startup").textContent = byId("produits", startupId)?.Nom || "Nom de la startup";
+
+  // KPIs
+  const statut = c.budgetRow ? (c.budget > 0 ? "Validé" : "Budget nul") : "Non renseigné";
+  const statutCls = c.budgetRow && c.budget > 0 ? "ok" : "neutral";
+  const worst = [...c.bons].sort((a, b) => b.ratio - a.ratio)[0];
+  const alert = worst && worst.ratio >= CFG.ALERTE_SEUIL;
+  $("#kpis").innerHTML = `
+    <div class="kpi"><div class="val">${c.reportPrec == null ? "–" : eur0(c.reportPrec)}</div><div class="lbl">Budget restant période précédente</div><div class="hint">${c.prevC ? `Comité ${esc(c.prevC.Nom)} : budget validé − consommation déclarée` : "Pas de comité précédent"}</div></div>
+    <div class="kpi"><span class="tag ${statutCls}">${statut}</span><div class="val">${eur0(c.budget)}</div><div class="lbl">Budget validé en comité</div><div class="hint">Enveloppe totale TTC</div></div>
+    <div class="kpi"><div class="val">${eur0(c.projMois)}</div><div class="lbl">Moyenne conso. mensuelle</div><div class="hint">${nf.format(c.budget)} € ÷ ${c.months.length} mois</div></div>
+    <div class="kpi"><div class="val">${eur0(c.totalConso)}</div><div class="lbl">Consommation facturée aux attributaires</div><div class="hint">${nf.format(c.totalJours)} jours facturés au total</div></div>
+    <div class="kpi">${worst
+      ? `<div class="alert ${alert ? "" : "ok"}">${alert ? "Alerte consommation bon de commande" : "Bons de commande sous le seuil"}</div><div class="lbl">Bon de commande<br>${esc(worst.bdc.Numero_Chorus || worst.bdc.Nom)}</div><div class="hint">Consommé à ${pct(worst.ratio)}</div>`
+      : `<div class="lbl" style="margin-top:60px">Aucun bon de commande en cours</div>`}</div>`;
+
+  // Équipe
+  $("#team").innerHTML = c.team.map((p) => {
+    const tjm = lastTJM(p.id);
+    return `<div class="member"><div class="name">${esc(personneNom(p.Prestataire))}</div>
+      <div class="meta">${esc(p.Type_de_marche === "Realisation" ? "Réalisation" : p.Type_de_marche || "")}<br>${esc(entrepriseNom(p.Attributaire))}<br>Markup ${pct(p.Markup || 0)}</div>
+      <div class="tjm">${tjm ? eur(tjm * (1 + (p.Markup || 0)) * CFG.TVA) + " TTC" : "TJM à saisir"}</div></div>`;
+  }).join("") || `<div class="empty">Aucune prestation pour cette startup.</div>`;
+
+  // Déclarations
+  const frais = hasFrais();
+  const head = `<thead><tr><th style="width:170px">Personne</th>${c.months.map((ym) => `<th>${ymLabel(ym)}</th>`).join("")}<th>Total ${c.months.length} mois</th></tr></thead>`;
+  const bodies = c.team.map((p) => {
+    const ds = c.months.map((ym) => c.decls.filter((d) => d.Prestation === p.id && declYM(d) === ym));
+    const j = ds.map((l) => sum(l.map((d) => d.NB_jours)));
+    const pr = ds.map((l) => sum(l.map(montantDecl)));
+    const f = ds.map((l) => sum(l.map(fraisDecl)));
+    const cell = (field, v, i, fmt) => {
+      const editable = ds[i].length <= 1; // plusieurs lignes pour le même mois : à corriger dans Grist
+      return `<td><span class="${editable ? "editable" : ""}" title="${editable ? "" : "Plusieurs déclarations ce mois-ci : modifier dans Grist"}" data-presta="${p.id}" data-ym="${c.months[i]}" data-field="${field}" data-val="${v}">${fmt(v)}</span></td>`;
+    };
+    return `<tbody class="person">
+      <tr><td colspan="${c.months.length + 2}" class="pname">${esc(personneNom(p.Prestataire))} <span class="small" style="font-weight:400">· ${esc(entrepriseNom(p.Attributaire))}</span></td></tr>
+      <tr><td class="rowlbl">Jours facturés</td>${j.map((v, i) => cell("NB_jours", v, i, (x) => nf.format(x) + " j")).join("")}<td>${nf.format(sum(j))} j</td></tr>
+      <tr><td class="rowlbl">Prestations TTC¹</td>${pr.map((v) => `<td>${eur0(v)}</td>`).join("")}<td><b>${eur0(sum(pr))}</b></td></tr>
+      ${frais ? `<tr><td class="rowlbl">Frais sans markup</td>${f.map((v, i) => cell(CFG.COL_FRAIS, v, i, eur0)).join("")}<td>${eur0(sum(f))}</td></tr>` : ""}
+    </tbody>`;
+  }).join("");
+  const gaps = c.monthTotals.map((t) => c.projMois - t);
+  const badge = (v) => `<span class="badge ${v >= 0 ? "pos" : "neg"}">${v >= 0 ? "+" : "–"} ${nf.format(Math.abs(Math.round(v)))} €</span>`;
+  $("#declTable").innerHTML = head + bodies + `<tbody>
+    <tr class="sum"><td>Total TTC${frais ? ", frais inclus" : ""}</td>${c.monthTotals.map((t) => `<td>${eur0(t)}</td>`).join("")}<td>${eur0(c.totalConso)}</td></tr>
+    <tr class="gap"><td>Écart au projeté</td>${gaps.map((g, i) => `<td>${c.monthTotals[i] === 0 && c.months[i] >= ymNow() ? '<span class="small">–</span>' : badge(g)}</td>`).join("")}<td>${badge(c.budget - c.totalConso)}</td></tr></tbody>`;
+  $("#declNotes").innerHTML = `¹ Prestations TTC avec markup (TJM HT × jours × (1 + markup) × 1,2).${frais ? " Les frais sont ajoutés au total sans application du markup." : " Pas encore de colonne de frais dans le suivi mensuel."}<br>Projection : ${eur0(c.projMois)} / mois · ${eur0(c.budget)} sur ${c.months.length} mois.`;
+
+  // Bons
+  const tb = c.bons.map((b) => `<tr>
+      <td><div class="num">${esc(b.bdc.Nom)}</div>${b.bdc.Numero_Chorus ? `<div class="small">${esc(b.bdc.Numero_Chorus)}</div>` : ""}
+        <div style="font-weight:500;margin-top:6px">${esc(b.personnes.map(personneNom).join(", ")) || '<span class="small">Aucun bénéficiaire</span>'}</div>
+        ${canWrite ? `<div class="row-actions" style="margin-top:6px"><button data-edit-bon="${b.id}">Modifier</button></div>` : ""}</td>
+      <td>${esc(entrepriseNom(b.attributaire))}</td><td>${eur0(b.montant)}${b.bdc.Montant !== b.montant ? `<div class="small">sur ${eur0(b.bdc.Montant)}</div>` : ""}</td><td>${eur0(b.conso)}</td>
+      <td class="solde" style="${b.solde < 0 ? "color:var(--ko)" : ""}">${eur0(b.solde)}</td>
+      <td><div class="pct">${pct(b.ratio)}</div><div class="bar ${b.ratio > 1 ? "over" : ""}"><div style="width:${Math.min(100, b.ratio * 100)}%"></div></div></td></tr>`).join("");
+  const tM = sum(c.bons.map((b) => b.montant)), tC = sum(c.bons.map((b) => b.conso));
+  $("#bonsTable").innerHTML = `<thead><tr><th>Bon de commande /<br>bénéficiaire</th><th>Attributaire</th><th>Montant du bon<br>TTC (part startup)</th><th>Consommation<br>par le·les bénéficiaires<br>TTC</th><th>Solde restant TTC</th><th>Consommé</th></tr></thead>
+    <tbody>${tb || `<tr><td colspan="6" class="empty">Aucun bon de commande en cours pour cette startup.</td></tr>`}
+    ${c.bons.length ? `<tr class="sum"><td>Total · ${c.bons.length} bon${c.bons.length > 1 ? "s" : ""} en cours</td><td></td><td>${eur0(tM)}</td><td>${eur0(tC)}</td><td class="solde">${eur0(tM - tC)}</td><td class="pct">${tM ? pct(tC / tM) : "–"}</td></tr>` : ""}</tbody>`;
+  $("#bonsNotes").textContent = "Consommation cumulée de toutes les déclarations de la startup chez l'attributaire du bon, imputée d'abord sur le bon le plus ancien. Bons annulés, clôturés ou ventilations désactivées exclus.";
+}
+
+/* ------------------------------ Écriture ------------------------------ */
+async function write(actions) {
+  try { const r = await store.apply(actions); await refresh(); return r; }
+  catch (e) { showBanner(`Enregistrement impossible : ${esc(e.message || e)}`, true); }
+}
+
+// Édition en place des jours (et des frais si la colonne existe)
+$("#declTable").addEventListener("click", (ev) => {
+  const span = ev.target.closest(".editable");
+  if (!span || !canWrite || span.querySelector("input")) return;
+  const { presta, ym, field, val } = span.dataset;
+  const input = Object.assign(document.createElement("input"), { type: "number", step: field === "NB_jours" ? "0.5" : "0.01", min: "0", value: val, className: "cell-input" });
+  span.replaceChildren(input); input.focus(); input.select();
+  let done = false;
+  const commit = async (save) => {
+    if (done) return; done = true;
+    const v = input.value === "" ? 0 : Number(input.value);
+    if (!save || v === Number(val)) return render();
+    const d = data.suivi.find((x) => x.Prestation === +presta && declYM(x) === +ym);
+    if (d) return write([["UpdateRecord", CFG.T.suivi, d.id, { [field]: v }]]);
+    let tjm = lastTJM(+presta);
+    if (!tjm && field === "NB_jours") {
+      const s = prompt("Aucun TJM connu pour cette personne. TJM HT (hors markup et TVA) :");
+      if (!s) return render();
+      tjm = Number(s.replace(",", "."));
+    }
+    const y = Math.floor(+ym / 12);
+    await write([["AddRecord", CFG.T.suivi, null, { Prestation: +presta, Mois: MOIS_FR[+ym % 12], Annee: String(y), TJM: tjm, [field]: v }]]);
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") commit(true); if (e.key === "Escape") commit(false); });
+  input.addEventListener("blur", () => commit(true));
+});
+
+// Prestations
+const selectHtml = (opts, val) => opts.map(([v, l]) => `<option value="${v}" ${String(v) === String(val) ? "selected" : ""}>${esc(l)}</option>`).join("");
+function prestaRow(p = {}) {
+  const persons = data.personnes.filter((x) => !x.Inactif || x.id === p.Prestataire)
+    .map((x) => [x.id, personneNom(x.id)]).sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  const ents = data.entreprises.map((x) => [x.id, x.Nom]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), "fr"));
+  if (p.Attributaire && !ents.some(([id]) => id === p.Attributaire)) ents.unshift([p.Attributaire, entrepriseNom(p.Attributaire)]);
+  const tr = document.createElement("tr");
+  tr.dataset.id = p.id || "";
+  tr.innerHTML = `
+    <td><select data-f="Prestataire">${p.id ? "" : '<option value="">— choisir —</option><option value="new">+ Nouvelle personne</option>'}${selectHtml(persons, p.Prestataire)}</select></td>
+    <td><select data-f="Attributaire"><option value=""></option>${selectHtml(ents, p.Attributaire)}</select></td>
+    <td><select data-f="Type_de_marche">${selectHtml([["Realisation", "Réalisation"], ["Mentorat", "Mentorat"]], p.Type_de_marche || "Realisation")}</select></td>
+    <td><input data-f="Markup" type="number" step="0.1" min="0" value="${p.id ? Math.round((p.Markup || 0) * 1000) / 10 : 13}" style="width:70px"></td>
+    <td><input data-f="TJM" type="number" step="1" min="0" value="${p.id ? lastTJM(p.id) || "" : ""}" style="width:90px" ${p.id ? 'disabled title="Le TJM se modifie dans le suivi mensuel"' : ""}></td>
+    <td><input data-f="Date_fin" type="month" value="${p.Date_fin ? new Date(p.Date_fin * 1000).toISOString().slice(0, 7) : ""}"></td>
+    <td class="row-actions">${p.id ? "" : "<button data-del>Annuler</button>"}</td>`;
+  return tr;
+}
+$("#manageBtn").onclick = () => {
+  const c = compute();
+  $("#prestaRows").replaceChildren(...c.team.map(prestaRow));
+  $("#newPersonBox").style.display = "none";
+  $("#prestaDlg").showModal();
+};
+$("#addPrestaRow").onclick = () => $("#prestaRows").append(prestaRow());
+$("#prestaRows").addEventListener("change", (e) => {
+  if (e.target.dataset.f === "Prestataire") $("#newPersonBox").style.display = [...$("#prestaRows").querySelectorAll('[data-f="Prestataire"]')].some((s) => s.value === "new") ? "" : "none";
+});
+$("#prestaRows").addEventListener("click", (e) => { if (e.target.matches("[data-del]")) e.target.closest("tr").remove(); });
+$("#savePresta").onclick = async () => {
+  const updates = [], creations = [];
+  for (const tr of $("#prestaRows").children) {
+    const f = (k) => tr.querySelector(`[data-f="${k}"]`).value;
+    const rec = {
+      Attributaire: f("Attributaire") ? +f("Attributaire") : 0,
+      Type_de_marche: f("Type_de_marche"),
+      Markup: Number(f("Markup") || 0) / 100,
+      Date_fin: f("Date_fin") ? ymToSec(+f("Date_fin").slice(0, 4) * 12 + +f("Date_fin").slice(5, 7) - 1 + 1) - 86400 : null, // dernier jour du mois
+    };
+    const id = +tr.dataset.id;
+    if (id) {
+      const old = byId("prestations", id);
+      if (Object.keys(rec).some((k) => (old[k] ?? null) !== rec[k])) updates.push(["UpdateRecord", CFG.T.prestations, id, rec]);
+    } else if (f("Prestataire")) creations.push({ rec, personne: f("Prestataire"), tjm: Number(f("TJM") || 0) });
+  }
+  $("#prestaDlg").close();
+  if (updates.length) await write(updates);
+  for (const { rec, personne, tjm } of creations) {
+    let pid = +personne;
+    if (personne === "new") {
+      const prenom = $("#newPrenom").value.trim(), nom = $("#newNom").value.trim();
+      if (!prenom && !nom) continue;
+      const r = await write([["AddRecord", CFG.T.personnes, null, { Prenom: prenom, Nom: nom, Inactif: false }]]);
+      pid = r?.retValues?.[0];
+      if (!pid) continue;
+    }
+    const r = await write([["AddRecord", CFG.T.prestations, null, { ...rec, Prestataire: pid, Produit: startupId }]]);
+    const prestaId = r?.retValues?.[0];
+    if (prestaId && tjm) { pendingTJM[prestaId] = tjm; render(); }
+  }
+};
+
+// Bons de commande
+let editingBon = null;
+function openBon(b) {
+  editingBon = b || null;
+  const ents = data.entreprises.map((x) => [x.id, x.Nom]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), "fr"));
+  $("#bonAttr").innerHTML = selectHtml(ents, b?.bdc.Attributaire);
+  const marches = [...new Set(["Produit 2026 - 2030", "Mentorat", "UGAP", "Hors marché", ...data.bdc.map((x) => x.Marche).filter(Boolean)])];
+  $("#bonMarche").innerHTML = selectHtml(marches.map((m) => [m, m]), b?.bdc.Marche || "Produit 2026 - 2030");
+  $("#bonDlgTitle").textContent = b ? `Modifier ${b.bdc.Nom}` : "Ajouter un bon de commande";
+  $("#bonNom").value = b?.bdc.Nom || "";
+  $("#bonChorus").value = b?.bdc.Numero_Chorus || "";
+  $("#bonMontant").value = b?.bdc.Montant ?? "";
+  $("#bonVentil").value = b?.montant ?? "";
+  ["#bonAttr", "#bonMarche", "#bonMontant"].forEach((s) => ($(s).disabled = !!b));
+  $("#bonEditNote").style.display = b ? "" : "none";
+  $("#delBon").style.display = b ? "" : "none";
+  $("#bonDlg").showModal();
+}
+$("#bonMontant").addEventListener("input", () => { if (!editingBon) $("#bonVentil").value = $("#bonMontant").value; });
+$("#addBonBtn").onclick = () => openBon();
+$("#bonsTable").addEventListener("click", (e) => {
+  const id = e.target.dataset.editBon;
+  if (id) openBon(compute().bons.find((b) => b.id === +id));
+});
+$("#saveBon").onclick = async () => {
+  const nom = $("#bonNom").value.trim();
+  if (!nom) { $("#bonNom").focus(); return; }
+  const ventil = Number($("#bonVentil").value || 0);
+  $("#bonDlg").close();
+  if (editingBon) {
+    return write([
+      ["UpdateRecord", CFG.T.bdc, editingBon.bdc.id, { Nom: nom, Numero_Chorus: $("#bonChorus").value.trim() }],
+      ["UpdateRecord", CFG.T.ventilations, editingBon.v.id, { Montant: ventil }],
+    ]);
+  }
+  const r = await write([["AddRecord", CFG.T.bdc, null, {
+    Nom: nom, Numero_Chorus: $("#bonChorus").value.trim(), Attributaire: +$("#bonAttr").value || 0,
+    Marche: $("#bonMarche").value, Montant: Number($("#bonMontant").value || 0),
+  }]]);
+  const bdcId = r?.retValues?.[0];
+  if (!bdcId) return;
+  const r2 = await write([["AddRecord", CFG.T.ventilations, null, { Bon_de_commande: bdcId, Produit: startupId, Montant: ventil, Desactivee: false }]]);
+  const vid = r2?.retValues?.[0];
+  // La liste Ventilations du BDC est une colonne saisie : on y ajoute la nouvelle ventilation
+  if (vid) await write([["UpdateRecord", CFG.T.bdc, bdcId, { Ventilations: ["L", vid] }]]);
+};
+$("#delBon").onclick = async () => {
+  if (!editingBon) return;
+  $("#bonDlg").close();
+  await write([["UpdateRecord", CFG.T.ventilations, editingBon.v.id, { Desactivee: true }]]);
+};
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
+
+// Sélecteurs
+$("#startupSel").onchange = (e) => { startupId = +e.target.value; render(); };
+$("#periodSel").onchange = (e) => { comiteId = +e.target.value; render(); };
+
+// Export CSV
+$("#exportBtn").onclick = () => {
+  const c = compute();
+  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [["Personne", "Attributaire", "Ligne", ...c.months.map(ymLabel), "Total"]];
+  for (const p of c.team) {
+    const ds = c.months.map((ym) => c.decls.filter((d) => d.Prestation === p.id && declYM(d) === ym));
+    const j = ds.map((l) => sum(l.map((d) => d.NB_jours))), pr = ds.map((l) => sum(l.map(montantDecl))), f = ds.map((l) => sum(l.map(fraisDecl)));
+    const n = personneNom(p.Prestataire), a = entrepriseNom(p.Attributaire);
+    lines.push([n, a, "Jours facturés", ...j, sum(j)], [n, a, "Prestations TTC", ...pr, sum(pr)], [n, a, "Frais sans markup", ...f, sum(f)]);
+  }
+  lines.push(["", "", "Total TTC", ...c.monthTotals, c.totalConso]);
+  lines.push([], ["Bon de commande", "Attributaire", "Montant TTC (part startup)", "Consommation TTC", "Solde TTC", "Consommé"]);
+  for (const b of c.bons) lines.push([b.bdc.Nom, entrepriseNom(b.attributaire), b.montant, b.conso, b.solde, (b.ratio * 100).toFixed(1) + " %"]);
+  const csv = "\ufeff" + lines.map((l) => l.map((v) => (typeof v === "number" ? String(Math.round(v * 100) / 100).replace(".", ",") : q(v))).join(";")).join("\r\n");
+  const name = (byId("produits", startupId)?.Nom || "startup").replace(/\W+/g, "-");
+  Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `suivi-budgetaire-${name}-${(c.c?.Nom || "").replace(/\W+/g, "-")}.csv` }).click();
+};
+
+/* ------------------------------ Démarrage ------------------------------ */
+function showBanner(html, err) {
+  $("#banner").innerHTML = html ? `<div class="banner ${err ? "err" : ""}">${html}</div>` : "";
+}
+
+async function refresh() {
+  data = await store.load();
+  if (denied.length) showBanner(`Certaines tables ne sont pas lisibles avec votre compte (règles d'accès Grist) : <b>${denied.map(esc).join(", ")}</b>. Les informations correspondantes sont masquées.`, true);
+  if (!data.produits.some((p) => p.id === startupId)) {
+    const withPresta = new Set(data.prestations.map((p) => p.Produit));
+    startupId = (data.produits.find((p) => withPresta.has(p.id)) || data.produits[0])?.id ?? null;
+  }
+  if (!data.comites.some((c) => c.id === comiteId)) {
+    const now = new Date(), ymNow = now.getFullYear() * 12 + now.getMonth();
+    const cs = comitesSorted();
+    comiteId = (cs.find((c) => c.months.includes(ymNow)) || cs.at(-1))?.id ?? null;
+  }
+  render();
+}
+
+if (inGrist) {
+  grist.ready({ requiredAccess: "full" });
+  grist.onRecords(() => refresh().catch(console.error));
+  refresh().catch((e) => {
+    canWrite = false;
+    showBanner(`Accès au document refusé. Dans le panneau de droite du widget, choisissez « Accès complet au document ». (${esc(e.message || e)})`, true);
+  });
+} else {
+  showBanner("Mode démonstration : données fictives, rien n'est enregistré. Ajoutez cette page comme widget personnalisé dans Grist pour la relier à vos données.");
+  refresh();
+}
+</script>
+</body>
+</html>
