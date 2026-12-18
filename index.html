@@ -112,6 +112,31 @@
   .presta-table td { padding: 4px; }
   .presta-table th { padding: 8px 4px; }
 
+  /* Fenêtre « Ajout d'un nouveau BDC » */
+  #newBonDlg { width: min(420px, 94vw); }
+  #newBonDlg .nb { padding: 32px 32px 28px; position: relative; }
+  #newBonDlg h2 { color: var(--blue); font-size: 20px; margin: 0 0 24px; }
+  #newBonDlg .close { position: absolute; top: 10px; right: 12px; }
+  .nb-field { margin-bottom: 22px; }
+  .nb-field > label, .nb-field > .lbl { display: block; font-size: 15px; margin-bottom: 8px; }
+  .nb-field > label.strong, .nb-field > .lbl.strong { font-weight: 700; }
+  .nb-field input { width: 100%; height: 40px; padding: 8px 14px; background: #eee; border: 0; border-bottom: 2px solid var(--dark); border-radius: 4px 4px 0 0; font-size: 15px; }
+  .nb-field input:focus, .ms-btn:focus { outline: 2px solid #0a76f6; outline-offset: 2px; }
+  .ms-btn { width: 100%; display: flex; justify-content: space-between; align-items: center; text-align: left; padding: 8px 16px; background: #eee; border: 0; border-bottom: 2px solid var(--dark); border-radius: 4px 4px 0 0; font: inherit; font-size: 15px; color: var(--text); cursor: pointer; }
+  .ms-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ms-btn::after { content: ""; flex: none; margin-left: 10px; width: 7px; height: 7px; border-right: 1.6px solid var(--text); border-bottom: 1.6px solid var(--text); transform: rotate(45deg) translateY(-3px); }
+  .ms[data-open] .ms-btn::after { transform: rotate(-135deg) translateX(-2px); }
+  .ms-list { border: 1px solid var(--line); border-top: 0; max-height: 200px; overflow: auto; }
+  .ms-list label { display: flex; align-items: center; gap: 10px; padding: 4px 8px; font-size: 15px; cursor: pointer; }
+  .ms-list label:hover, .ms-list label:focus-within { background: #e3e3fd; }
+  .ms-list input { appearance: none; flex: none; width: 24px; height: 24px; margin: 0; border: 1px solid var(--blue); border-radius: 4px; background: #fff; cursor: pointer; }
+  .ms-list input:checked { background: var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='12'%3E%3Cpath d='M1 6l5 5 9-10' stroke='%23fff' stroke-width='2' fill='none'/%3E%3C/svg%3E") no-repeat center; }
+  .ms-empty { padding: 8px; font-size: 13px; color: var(--muted); font-style: italic; }
+  .nb-err { color: var(--ko); font-size: 13px; margin: -12px 0 14px; }
+  .nb-foot { text-align: center; margin-top: 8px; }
+  .nb-foot .btn { padding: 10px 18px; font-size: 16px; font-weight: 500; }
+  .nb-warn { font-size: 12px; color: var(--warn); margin: 0 0 16px; }
+
   @media (max-width: 900px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
   @media print { .btn, .row-actions, .banner { display: none !important; } }
 </style>
@@ -207,6 +232,24 @@
   <div class="dlg-foot"><button class="btn danger" id="delBon" style="margin-right:auto;display:none">Désactiver la ventilation</button><button class="btn secondary" data-close>Annuler</button><button class="btn" id="saveBon">Enregistrer</button></div>
 </dialog>
 
+<!-- Ajout d'un nouveau BDC (maquette) : Table_Bon_de_commande + ventilation sur la startup -->
+<dialog id="newBonDlg" aria-labelledby="nbTitle">
+  <form class="nb" id="nbForm" novalidate>
+    <button type="button" class="close" data-close aria-label="Fermer">×</button>
+    <h2 id="nbTitle">Ajout d’un nouveau BDC</h2>
+    <div class="nb-field"><label class="strong" for="nbNum">N° du bon de commande</label><input id="nbNum" autocomplete="off"></div>
+    <div class="nb-field"><div class="lbl strong" id="nbMarcheLbl">Marché concerné</div><div class="ms" id="nbMarche" data-single aria-labelledby="nbMarcheLbl"></div></div>
+    <div class="nb-field"><div class="lbl strong" id="nbAttrLbl">Attributaire</div><div class="ms" id="nbAttr" data-single aria-labelledby="nbAttrLbl"></div></div>
+    <div class="nb-field" id="nbUoField"><div class="lbl strong" id="nbUoLbl">Type d’UO</div><div class="ms" id="nbUo" aria-labelledby="nbUoLbl"></div></div>
+    <div class="nb-field"><label for="nbMontant">Montant</label><input id="nbMontant" type="number" step="0.01" min="0" inputmode="decimal" placeholder="TTC, en €"></div>
+    <div class="nb-field" id="nbDebutField"><label for="nbDebut">Date de début</label><input id="nbDebut" type="date"></div>
+    <div class="nb-field" id="nbFinField"><label for="nbFin">Date de fin</label><input id="nbFin" type="date"></div>
+    <p class="nb-warn" id="nbWarn" hidden></p>
+    <p class="nb-err" id="nbErr" role="alert" hidden></p>
+    <div class="nb-foot"><button type="submit" class="btn">Valider</button></div>
+  </form>
+</dialog>
+
 <script>
 /* =====================================================================
    Correspondance avec le document Grist « Pollen – Outil suivi budget ».
@@ -225,6 +268,16 @@ const CFG = {
   COL_FRAIS: "Frais",
   // Colonne « Rôle » de Table_Prestation, affichée dans le bloc Équipe
   COL_ROLE: "Role",
+  // Colonnes facultatives de Table_Bon_de_commande pour la fenêtre « Ajout d'un nouveau BDC ».
+  // La page prend le premier nom qui existe dans Grist ; si aucun n'existe, le champ n'est pas enregistré.
+  BDC_COLS: {
+    debut: ["Date_debut", "Date_de_debut", "Debut", "Date_debut_BDC"],
+    fin: ["Date_fin", "Date_de_fin", "Fin", "Date_fin_BDC"],
+    uo: ["Type_UO", "Type_d_UO", "Types_UO", "Types_d_UO", "UO", "Type_de_UO"],
+  },
+  // Valeurs proposées si les colonnes ne sont pas des listes de choix dans Grist
+  UO_DEFAUT: ["Dev", "Data", "Design", "Chargé.e de déploiement"],
+  MARCHES_DEFAUT: ["Produit 2026 - 2030", "Mentorat", "UGAP", "Hors marché"],
 };
 const MOIS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
 
@@ -247,6 +300,7 @@ const ymToSec = (ym) => Date.UTC(Math.floor(ym / 12), ym % 12, 1) / 1000;
 const secToYM = (s) => { const d = new Date(s * 1000); return d.getUTCFullYear() * 12 + d.getUTCMonth(); };
 const refList = (v) => Array.isArray(v) ? (v[0] === "L" ? v.slice(1) : v) : [];
 
+const colInfo = (ids) => Object.fromEntries(ids.filter((k) => k !== "id" && k !== "manualSort").map((k) => [k, { type: "Any", choices: [] }]));
 function toRows(cols) {
   if (!cols || !cols.id) return [];
   const keys = Object.keys(cols);
@@ -262,11 +316,24 @@ const store = {
   async load() {
     if (!inGrist) return demo.load();
     denied = [];
-    const out = {};
+    const out = { cols: {} };
     await Promise.all(Object.entries(CFG.T).map(async ([key, table]) => {
-      try { out[key] = toRows(await grist.docApi.fetchTable(table)); }
+      try { const t = await grist.docApi.fetchTable(table); out[key] = toRows(t); out.cols[key] = colInfo(Object.keys(t)); }
       catch (e) { out[key] = []; denied.push(table); }
     }));
+    // Types et listes de choix des colonnes (métadonnées Grist), si lisibles
+    try {
+      const tabs = toRows(await grist.docApi.fetchTable("_grist_Tables"));
+      const cols = toRows(await grist.docApi.fetchTable("_grist_Tables_column"));
+      for (const [key, table] of Object.entries(CFG.T)) {
+        const tref = tabs.find((t) => t.tableId === table)?.id;
+        if (!tref || !out.cols[key]) continue;
+        for (const c of cols.filter((c) => c.parentId === tref)) {
+          let opts = {}; try { opts = JSON.parse(c.widgetOptions || "{}"); } catch (e) {}
+          out.cols[key][c.colId] = { type: c.type, choices: opts.choices || [] };
+        }
+      }
+    } catch (e) { /* métadonnées non lisibles : on garde les valeurs par défaut */ }
     return out;
   },
   async apply(actions) {
@@ -318,7 +385,13 @@ const demo = (() => {
   });
   formulas();
   return {
-    load: async () => structuredClone(db),
+    load: async () => ({ ...structuredClone(db), cols: {
+      bdc: { Nom: { type: "Text", choices: [] }, Numero_Chorus: { type: "Text", choices: [] }, Attributaire: { type: "Ref:Table_Entreprise", choices: [] },
+        Marche: { type: "Choice", choices: ["Produit 2026 - 2030", "Mentorat"] }, Montant: { type: "Numeric", choices: [] },
+        Date_debut: { type: "Date", choices: [] }, Date_fin: { type: "Date", choices: [] },
+        Type_UO: { type: "ChoiceList", choices: ["Dev", "Data", "Design", "Chargé.e de déploiement"] },
+        Annule: { type: "Bool", choices: [] }, Cloture: { type: "Bool", choices: [] }, Ventilations: { type: "RefList:Table_Ventilation", choices: [] } },
+    } }),
     apply: async (actions) => {
       const ret = [];
       for (const [op, t, id, rec] of actions) {
@@ -628,7 +701,7 @@ function openBon(b) {
   $("#bonDlg").showModal();
 }
 $("#bonMontant").addEventListener("input", () => { if (!editingBon) $("#bonVentil").value = $("#bonMontant").value; });
-$("#addBonBtn").onclick = () => openBon();
+$("#addBonBtn").onclick = () => openNewBon();
 $("#bonsTable").addEventListener("click", (e) => {
   const id = e.target.dataset.editBon;
   if (id) openBon(compute().bons.find((b) => b.id === +id));
@@ -660,6 +733,76 @@ $("#delBon").onclick = async () => {
   $("#bonDlg").close();
   await write([["UpdateRecord", CFG.T.ventilations, editingBon.v.id, { Desactivee: true }]]);
 };
+// Fenêtre « Ajout d'un nouveau BDC » (maquette)
+// Liste déroulante à cases à cocher ; data-single = un seul choix possible
+function msInit(el, options, placeholder = "Sélectionner une option") {
+  const single = el.hasAttribute("data-single");
+  el.innerHTML = `<button type="button" class="ms-btn" aria-expanded="false"><span>${esc(placeholder)}</span></button>
+    <div class="ms-list" hidden>${options.length ? options.map(([v, l]) => `<label><input type="checkbox" value="${esc(v)}"> ${esc(l)}</label>`).join("") : `<div class="ms-empty">Aucune option disponible</div>`}</div>`;
+  const btn = el.querySelector(".ms-btn"), list = el.querySelector(".ms-list");
+  const setOpen = (o) => { list.hidden = !o; btn.setAttribute("aria-expanded", o); el.toggleAttribute("data-open", o); };
+  const label = () => {
+    const sel = [...list.querySelectorAll("input:checked")].map((i) => i.parentElement.textContent.trim());
+    btn.firstElementChild.textContent = sel.length ? sel.join(", ") : placeholder;
+  };
+  btn.onclick = () => setOpen(list.hidden);
+  list.onchange = (e) => {
+    if (single && e.target.checked) list.querySelectorAll("input").forEach((i) => { if (i !== e.target) i.checked = false; });
+    label();
+    if (single && e.target.checked) setOpen(false);
+  };
+  el.msValues = () => [...list.querySelectorAll("input:checked")].map((i) => i.value);
+  setOpen(false);
+}
+const bdcCols = () => data.cols?.bdc || (data.bdc[0] ? colInfo(Object.keys(data.bdc[0])) : {});
+const bdcCol = (k) => CFG.BDC_COLS[k].find((c) => c in bdcCols()) || null;
+// Valeur au format attendu par le type de colonne Grist
+function toGrist(col, v) {
+  const t = bdcCols()[col]?.type || "Any";
+  if (Array.isArray(v)) return t === "ChoiceList" ? ["L", ...v] : v.join(", ");
+  if (/^Date/.test(t) && /^\d{4}-\d{2}-\d{2}$/.test(v)) { const [y, m, d] = v.split("-").map(Number); return Date.UTC(y, m - 1, d) / 1000; }
+  return v;
+}
+function openNewBon() {
+  const cols = bdcCols();
+  const marcheChoices = cols.Marche?.choices?.length ? cols.Marche.choices
+    : [...new Set([...CFG.MARCHES_DEFAUT, ...data.bdc.map((x) => x.Marche).filter((m) => typeof m === "string" && m)])];
+  msInit($("#nbMarche"), marcheChoices.map((m) => [m, m]));
+  const ents = data.entreprises.map((x) => [x.id, x.Nom]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), "fr"));
+  msInit($("#nbAttr"), ents);
+  const uo = bdcCol("uo"), debut = bdcCol("debut"), fin = bdcCol("fin");
+  msInit($("#nbUo"), ((uo && cols[uo].choices.length) ? cols[uo].choices : CFG.UO_DEFAUT).map((x) => [x, x]));
+  ["#nbNum", "#nbMontant", "#nbDebut", "#nbFin"].forEach((s) => ($(s).value = ""));
+  const missing = [[uo, "Type d’UO"], [debut, "Date de début"], [fin, "Date de fin"]].filter(([c]) => !c).map(([, l]) => l);
+  $("#nbWarn").hidden = !missing.length;
+  $("#nbWarn").textContent = missing.length ? `Pas de colonne correspondante dans ${CFG.T.bdc} pour : ${missing.join(", ")}. Ces champs ne seront pas enregistrés.` : "";
+  $("#nbErr").hidden = true;
+  $("#newBonDlg").showModal();
+  $("#nbNum").focus();
+}
+$("#nbForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const num = $("#nbNum").value.trim(), marche = $("#nbMarche").msValues()[0], attr = +$("#nbAttr").msValues()[0] || 0;
+  const montant = $("#nbMontant").value === "" ? NaN : Number($("#nbMontant").value);
+  const debut = $("#nbDebut").value, fin = $("#nbFin").value, uos = $("#nbUo").msValues();
+  const err = !num ? "Indiquez le n° du bon de commande." : !marche ? "Choisissez le marché concerné." : !attr ? "Choisissez l’attributaire."
+    : !(montant > 0) ? "Indiquez un montant supérieur à 0." : (debut && fin && fin < debut) ? "La date de fin doit être après la date de début." : "";
+  if (err) { $("#nbErr").textContent = err; $("#nbErr").hidden = false; return; }
+  const rec = { Nom: num, Attributaire: attr, Marche: toGrist("Marche", marche), Montant: montant };
+  const cD = bdcCol("debut"), cF = bdcCol("fin"), cU = bdcCol("uo");
+  if (cD && debut) rec[cD] = toGrist(cD, debut);
+  if (cF && fin) rec[cF] = toGrist(cF, fin);
+  if (cU && uos.length) rec[cU] = toGrist(cU, uos);
+  $("#newBonDlg").close();
+  const r = await write([["AddRecord", CFG.T.bdc, null, rec]]);
+  const bdcId = r?.retValues?.[0];
+  if (!bdcId) return;
+  // Le bon est rattaché en entier à la startup affichée
+  const r2 = await write([["AddRecord", CFG.T.ventilations, null, { Bon_de_commande: bdcId, Produit: startupId, Montant: montant, Desactivee: false }]]);
+  const vid = r2?.retValues?.[0];
+  if (vid && "Ventilations" in bdcCols()) await write([["UpdateRecord", CFG.T.bdc, bdcId, { Ventilations: ["L", vid] }]]);
+};
+
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
 
 // Sélecteurs
