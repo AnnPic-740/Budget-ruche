@@ -215,22 +215,6 @@
 </dialog>
 
 <datalist id="rolesList"></datalist>
-<!-- Ajouter / modifier un bon (Table_Bon_de_commande + Table_Ventilation) -->
-<dialog id="bonDlg">
-  <div class="dlg-head"><h2 style="margin:0" id="bonDlgTitle">Ajouter un bon de commande</h2><button class="close" data-close aria-label="Fermer">×</button></div>
-  <div class="dlg-body">
-    <div class="form-grid">
-      <div class="field full"><label>Nom du bon</label><input id="bonNom" placeholder="Équipe produit janvier – juin 2027"></div>
-      <div class="field"><label>N° Chorus (facultatif)</label><input id="bonChorus"></div>
-      <div class="field"><label>Attributaire</label><select id="bonAttr"></select></div>
-      <div class="field"><label>Marché</label><select id="bonMarche"></select></div>
-      <div class="field"><label>Montant total du bon TTC (€)</label><input id="bonMontant" type="number" step="0.01" min="0"></div>
-      <div class="field"><label>Part ventilée sur cette startup TTC (€)</label><input id="bonVentil" type="number" step="0.01" min="0"></div>
-    </div>
-    <p class="small" id="bonEditNote" style="display:none">Ce bon peut être ventilé sur plusieurs startups : seuls son nom, son n° Chorus et la part de cette startup sont modifiés ici.</p>
-  </div>
-  <div class="dlg-foot"><button class="btn danger" id="delBon" style="margin-right:auto;display:none">Désactiver la ventilation</button><button class="btn secondary" data-close>Annuler</button><button class="btn" id="saveBon">Enregistrer</button></div>
-</dialog>
 
 <!-- Ajout d'un nouveau BDC (maquette) : Table_Bon_de_commande + ventilation sur la startup -->
 <dialog id="newBonDlg" aria-labelledby="nbTitle">
@@ -261,22 +245,21 @@ const CFG = {
   T: {
     produits: "Table_Produit", comites: "Table_Comites", budgets: "Budgets_startup",
     personnes: "Table_Prestataire", prestations: "Table_Prestation", suivi: "Table_Suivi_mensuel",
-    entreprises: "Table_Entreprise", bdc: "Table_Bon_de_commande", ventilations: "Table_Ventilation",
+    entreprises: "Table_Entreprise", bons: "Bons_de_commande_startup",
   },
   // Colonne de frais (sans markup) dans Table_Suivi_mensuel : absente pour l'instant.
   // Si vous l'ajoutez dans Grist (type Numérique), la ligne « Frais sans markup » apparaît et devient modifiable.
   COL_FRAIS: "Frais",
   // Colonne « Rôle » de Table_Prestation, affichée dans le bloc Équipe
   COL_ROLE: "Role",
-  // Colonnes facultatives de Table_Bon_de_commande pour la fenêtre « Ajout d'un nouveau BDC ».
-  // La page prend le premier nom qui existe dans Grist ; si aucun n'existe, le champ n'est pas enregistré.
-  BDC_COLS: {
-    debut: ["Date_debut", "Date_de_debut", "Debut", "Date_debut_BDC"],
-    fin: ["Date_fin", "Date_de_fin", "Fin", "Date_fin_BDC"],
-    uo: ["Type_UO", "Type_d_UO", "Types_UO", "Types_d_UO", "UO", "Type_de_UO"],
-  },
+  // Bons de commande : table Bons_de_commande_startup, un bon par startup, comité et marché (Produit / Mentorat).
+  // Un bon consomme les déclarations des personnes de son marché, déduit du rôle de la prestation :
+  // rôle commençant par « Coach » = Mentorat, autre rôle = Produit ; sans rôle, on prend le type de marché de la prestation.
+  ROLE_MENTORAT: /^coach/i,
   // Valeurs proposées si les colonnes ne sont pas des listes de choix dans Grist
   UO_DEFAUT: ["Dev", "Data", "Design", "Chargé.e de déploiement"],
+  // Valeur de Table_Entreprise.Marche pour les attributaires proposés à l'ajout d'un BDC
+  MARCHE_EN_COURS: "En cours",
   MARCHES_DEFAUT: ["Produit 2026 - 2030", "Mentorat", "UGAP", "Hors marché"],
 };
 const MOIS_FR = ["Janvier", "Février", "Mars", "Avril", "Mai", "Juin", "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre"];
@@ -351,27 +334,21 @@ const demo = (() => {
       { id: 2, Nom: "printemps-été 2027", Annee: ["L", "2027"], Mois: ["L", "Janvier", "Février", "Mars", "Avril", "Mai", "Juin"] },
     ],
     budgets: [
-      { id: 1, Startup: 1, Comite: 1, Budget_valide_comite: 23000 },
-      { id: 2, Startup: 1, Comite: 2, Budget_valide_comite: 90000 },
+      { id: 1, Startup: 1, Comite: 1, Budget_valide_comite: 23000, Par_quel_prog: ["L", "P215 - Ruche"] },
+      { id: 2, Startup: 1, Comite: 2, Budget_valide_comite: 90000, Par_quel_prog: ["L", "P215 - Ruche"] },
+    ],
+    bons: [
+      { id: 1, Startup: 1, Comite: 2, Marche: "Produit", Numero_BDC: "BC-2027-001", Attributaire: 1, Montant_TTC: 64500, Date_debut: Date.UTC(2027, 0, 1) / 1000, Date_fin: Date.UTC(2027, 5, 30) / 1000 },
+      { id: 2, Startup: 1, Comite: 2, Marche: "Mentorat", Numero_BDC: "BC-2027-002", Attributaire: 3, Montant_TTC: 25500, Date_debut: Date.UTC(2027, 0, 1) / 1000, Date_fin: Date.UTC(2027, 5, 30) / 1000 },
     ],
     personnes: [1, 2, 3].map((i) => ({ id: i, Prenom: "Nom", Nom: "personne " + i, Prenom_Nom: "Nom personne " + i, Inactif: false })),
-    entreprises: [{ id: 1, Nom: "Attributaire A" }, { id: 2, Nom: "Attributaire B" }, { id: 3, Nom: "Attributaire C" }],
+    entreprises: [{ id: 1, Nom: "Attributaire A", Marche: "En cours" }, { id: 2, Nom: "Attributaire B", Marche: "En cours" }, { id: 3, Nom: "Attributaire C", Marche: "En cours" }, { id: 4, Nom: "Ancien attributaire", Marche: "Terminé" }],
     prestations: [
-      { id: 1, Prestataire: 1, Attributaire: 1, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Role: "Développeur", Date_fin: null },
-      { id: 2, Prestataire: 2, Attributaire: 2, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Role: "Designer", Date_fin: null },
-      { id: 3, Prestataire: 3, Attributaire: 3, Produit: 1, Markup: 0.15, Type_de_marche: "Mentorat", Role: "Coach", Date_fin: null },
+      { id: 1, Prestataire: 1, Attributaire: 1, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Role: "Developpeur.euse", Date_fin: null },
+      { id: 2, Prestataire: 2, Attributaire: 1, Produit: 1, Markup: 0.15, Type_de_marche: "Realisation", Role: "Designer.euse", Date_fin: null },
+      { id: 3, Prestataire: 3, Attributaire: 3, Produit: 1, Markup: 0.15, Type_de_marche: "Mentorat", Role: "Coach.e", Date_fin: null },
     ],
     suivi: [],
-    bdc: [
-      { id: 1, Nom: "BC-2027-001", Numero_Chorus: "", Attributaire: 1, Marche: "Produit 2026 - 2030", Montant: 12000, Annule: false, Cloture: false },
-      { id: 2, Nom: "BC-2027-002", Numero_Chorus: "", Attributaire: 2, Marche: "Produit 2026 - 2030", Montant: 52500, Annule: false, Cloture: false },
-      { id: 3, Nom: "BC-2027-003", Numero_Chorus: "", Attributaire: 3, Marche: "Mentorat", Montant: 25500, Annule: false, Cloture: false },
-    ],
-    ventilations: [
-      { id: 1, Bon_de_commande: 1, Produit: 1, Montant: 12000, Desactivee: false },
-      { id: 2, Bon_de_commande: 2, Produit: 1, Montant: 52500, Desactivee: false },
-      { id: 3, Bon_de_commande: 3, Produit: 1, Montant: 25500, Desactivee: false },
-    ],
   };
   const tjm = { 1: 600, 2: 700, 3: 650 };
   const jours = { 1: [2, 3, 2, 2, 3, 2], 2: [8, 9, 10, 8, 10, 9], 3: [4, 5, 4, 6, 4, 5] };
@@ -386,11 +363,8 @@ const demo = (() => {
   formulas();
   return {
     load: async () => ({ ...structuredClone(db), cols: {
-      bdc: { Nom: { type: "Text", choices: [] }, Numero_Chorus: { type: "Text", choices: [] }, Attributaire: { type: "Ref:Table_Entreprise", choices: [] },
-        Marche: { type: "Choice", choices: ["Produit 2026 - 2030", "Mentorat"] }, Montant: { type: "Numeric", choices: [] },
-        Date_debut: { type: "Date", choices: [] }, Date_fin: { type: "Date", choices: [] },
-        Type_UO: { type: "ChoiceList", choices: ["Dev", "Data", "Design", "Chargé.e de déploiement"] },
-        Annule: { type: "Bool", choices: [] }, Cloture: { type: "Bool", choices: [] }, Ventilations: { type: "RefList:Table_Ventilation", choices: [] } },
+      bons: { Marche: { type: "Choice", choices: ["Produit", "Mentorat"] } },
+      prestations: { Role: { type: "Choice", choices: ["Coach.e", "Developpeur.euse", "Designer.euse", "Chargé.e de déploiement"] } },
     } }),
     apply: async (actions) => {
       const ret = [];
@@ -433,7 +407,14 @@ function comitesSorted() {
   return data.comites.map((c) => ({ ...c, months: monthsOfComite(c) }))
     .filter((c) => c.months.length).sort((a, b) => a.months[0] - b.months[0]);
 }
-const budgetOf = (sid, cid) => data.budgets.find((b) => b.Startup === sid && b.Comite === cid);
+// Lignes de BDC-startup (Budgets_startup) d'une startup pour un comité ; une startup peut en avoir plusieurs
+const budgetsOf = (sid, cid) => data.budgets.filter((b) => b.Startup === sid && b.Comite === cid);
+const marcheOf = (presta) => {
+  const role = presta?.[CFG.COL_ROLE];
+  if (role) return CFG.ROLE_MENTORAT.test(role) ? "Mentorat" : "Produit";
+  return presta?.Type_de_marche === "Mentorat" ? "Mentorat" : "Produit";
+};
+const progLabel = (b) => refList(b.Par_quel_prog).join(", ") || (typeof b.Par_quel_prog === "string" ? b.Par_quel_prog : "");
 
 function lastTJM(prestaId) {
   const ds = data.suivi.filter((d) => d.Prestation === prestaId && d.TJM).sort((a, b) => (declYM(b) || 0) - (declYM(a) || 0));
@@ -458,8 +439,9 @@ function compute() {
   const monthTotals = months.map((ym) => sum(decls.filter((d) => declYM(d) === ym).map((d) => montantDecl(d) + fraisDecl(d))));
   const totalConso = sum(monthTotals);
   const totalJours = sum(decls.map((d) => d.NB_jours));
-  const b = budgetOf(startupId, c?.id);
-  const budget = b?.Budget_valide_comite || 0;
+  const bRows = budgetsOf(startupId, c?.id);
+  const b = bRows[0];
+  const budget = sum(bRows.map((x) => x.Budget_valide_comite));
   const projMois = months.length ? budget / months.length : 0;
 
   // Budget restant de la période précédente = budget du comité précédent − consommation déclarée sur ses mois
@@ -467,34 +449,46 @@ function compute() {
   const prevC = idx > 0 ? comites[idx - 1] : null;
   let reportPrec = null;
   if (prevC) {
-    const pb = budgetOf(startupId, prevC.id);
+    const pb = budgetsOf(startupId, prevC.id);
     const prevSet = new Set(prevC.months);
-    if (pb) reportPrec = (pb.Budget_valide_comite || 0) - sum(declsStartup.filter((d) => prevSet.has(declYM(d))).map((d) => montantDecl(d) + fraisDecl(d)));
+    if (pb.length) reportPrec = sum(pb.map((x) => x.Budget_valide_comite)) - sum(declsStartup.filter((d) => prevSet.has(declYM(d))).map((d) => montantDecl(d) + fraisDecl(d)));
   }
 
-  // Bons : ventilations actives de la startup sur des BDC non annulés / non clôturés.
-  // Consommation : déclarations des prestations du même attributaire, imputées dans l'ordre chronologique
-  // sur les bons de cet attributaire (le plus ancien d'abord), pour ne pas compter deux fois.
-  const vents = data.ventilations
-    .filter((v) => v.Produit === startupId && !v.Desactivee)
-    .map((v) => ({ v, bdc: byId("bdc", v.Bon_de_commande) }))
-    .filter(({ bdc }) => bdc && !bdc.Annule && !bdc.Cloture)
-    .sort((a, b) => a.bdc.id - b.bdc.id);
-  const bons = vents.map(({ v, bdc }) => ({
-    id: v.id, v, bdc, montant: v.Montant || 0, attributaire: bdc.Attributaire, conso: 0,
-    personnes: [...new Set(prestas.filter((p) => p.Attributaire === bdc.Attributaire).map((p) => p.Prestataire))],
-  }));
-  const byAttr = {};
-  for (const bn of bons) (byAttr[bn.attributaire] ||= []).push(bn);
-  for (const [attr, list] of Object.entries(byAttr)) {
-    const ds = declsStartup.filter((d) => byId("prestations", d.Prestation)?.Attributaire === +attr)
-      .sort((a, b) => (declYM(a) || 0) - (declYM(b) || 0));
-    let reste = sum(ds.map((d) => montantDecl(d) + fraisDecl(d)));
-    list.forEach((bn, i) => {
-      const part = i === list.length - 1 ? reste : Math.min(reste, bn.montant);
-      bn.conso = part; reste -= part;
-    });
-  }
+  // Bons : table Bons_de_commande_startup, bons de la startup rattachés au comité affiché ou dont les dates chevauchent la période.
+  // Fenêtre d'un bon : ses dates si renseignées, sinon les mois de son comité.
+  // Consommation : déclarations de la startup, sur cette fenêtre, des personnes du même marché (Produit / Mentorat),
+  // imputées dans l'ordre des bons si plusieurs bons du même marché couvrent les mêmes mois.
+  const comiteMonths = (cid) => comites.find((x) => x.id === cid)?.months || [];
+  const pStart = months[0] ?? -Infinity, pEnd = months.at(-1) ?? Infinity;
+  const bons = data.bons.filter((r) => r.Startup === startupId).map((r) => {
+    const cm = comiteMonths(r.Comite);
+    const a = r.Date_debut ? secToYM(r.Date_debut) : (cm[0] ?? -Infinity);
+    const z = r.Date_fin ? secToYM(r.Date_fin) : (cm.at(-1) ?? Infinity);
+    const marche = r.Marche || "Produit";
+    return {
+      id: r.id, row: r, a, z, marche, montant: r.Montant_TTC || 0, conso: 0, attributaire: r.Attributaire || null,
+      label: r.Numero_BDC || `BDC ${marche.toLowerCase()} (n° à saisir)`,
+      sous: [`Marché ${marche}`, byId("comites", r.Comite)?.Nom].filter(Boolean).join(" · "),
+      pj: refList(r.Piece_jointe).length > 0,
+    };
+  }).filter((bn) => bn.row.Comite === c?.id || (bn.z >= pStart && bn.a <= pEnd))
+    .sort((x, y) => (x.marche === y.marche ? 0 : x.marche === "Produit" ? -1 : 1) || x.a - y.a || x.id - y.id);
+  const used = new Set();
+  bons.forEach((bn, k) => {
+    const dernier = !bons.slice(k + 1).some((o) => o.marche === bn.marche);
+    const ds = declsStartup.filter((d) => {
+      const ym = declYM(d);
+      return ym != null && ym >= bn.a && ym <= bn.z && !used.has(d.id) && marcheOf(byId("prestations", d.Prestation)) === bn.marche;
+    }).sort((x, y) => declYM(x) - declYM(y));
+    let reste = bn.montant;
+    const pris = [];
+    for (const d of ds) {
+      if (reste <= 0 && !dernier) break;
+      const m = montantDecl(d) + fraisDecl(d);
+      bn.conso += m; reste -= m; used.add(d.id); pris.push(d);
+    }
+    bn.personnes = [...new Set(pris.map((d) => byId("prestations", d.Prestation)?.Prestataire).filter(Boolean))];
+  });
   bons.forEach((bn) => { bn.solde = bn.montant - bn.conso; bn.ratio = bn.montant ? bn.conso / bn.montant : 0; });
 
   return { c, comites, months, team, decls, monthTotals, totalConso, totalJours, budget, budgetRow: b, projMois, reportPrec, prevC, bons };
@@ -530,14 +524,14 @@ function render() {
     <div class="kpi"><div class="val">${eur0(c.projMois)}</div><div class="lbl">Moyenne conso. mensuelle</div><div class="hint">${nf.format(c.budget)} € ÷ ${c.months.length} mois</div></div>
     <div class="kpi"><div class="val">${eur0(c.totalConso)}</div><div class="lbl">Consommation facturée aux attributaires</div><div class="hint">${nf.format(c.totalJours)} jours facturés au total</div></div>
     <div class="kpi">${worst
-      ? `<div class="alert ${alert ? "" : "ok"}">${alert ? "Alerte consommation bon de commande" : "Bons de commande sous le seuil"}</div><div class="lbl">Bon de commande<br>${esc(worst.bdc.Numero_Chorus || worst.bdc.Nom)}</div><div class="hint">Consommé à ${pct(worst.ratio)}</div>`
+      ? `<div class="alert ${alert ? "" : "ok"}">${alert ? "Alerte consommation bon de commande" : "Bons de commande sous le seuil"}</div><div class="lbl">Bon de commande<br>${esc(worst.label)}</div><div class="hint">Consommé à ${pct(worst.ratio)}</div>`
       : `<div class="lbl" style="margin-top:60px">Aucun bon de commande en cours</div>`}</div>`;
 
   // Équipe
   $("#team").innerHTML = c.team.map((p) => {
     const tjm = lastTJM(p.id);
     return `<div class="member"><div class="name">${esc(personneNom(p.Prestataire))}</div>
-      <div class="meta">${esc(p[CFG.COL_ROLE] || "Rôle non renseigné")}<br>${esc(entrepriseNom(p.Attributaire))}<br>Markup ${pct(p.Markup || 0)}</div>
+      <div class="meta">${esc(p[CFG.COL_ROLE] || "Rôle non renseigné")} <span class="small">· ${marcheOf(p)}</span><br>${esc(entrepriseNom(p.Attributaire))}<br>Markup ${pct(p.Markup || 0)}</div>
       <div class="tjm">${tjm ? eur(tjm * (1 + (p.Markup || 0)) * CFG.TVA) + " TTC" : "TJM à saisir"}</div></div>`;
   }).join("") || `<div class="empty">Aucune prestation pour cette startup.</div>`;
 
@@ -567,19 +561,20 @@ function render() {
     <tr class="gap"><td>Écart au projeté</td>${gaps.map((g, i) => `<td>${c.monthTotals[i] === 0 && c.months[i] >= ymNow() ? '<span class="small">–</span>' : badge(g)}</td>`).join("")}<td>${badge(c.budget - c.totalConso)}</td></tr></tbody>`;
   $("#declNotes").innerHTML = `¹ Prestations TTC avec markup (TJM HT × jours × (1 + markup) × 1,2).${frais ? " Les frais sont ajoutés au total sans application du markup." : " Pas encore de colonne de frais dans le suivi mensuel."}<br>Projection : ${eur0(c.projMois)} / mois · ${eur0(c.budget)} sur ${c.months.length} mois.`;
 
-  // Bons
+  // Bons (table BDC-startup)
   const tb = c.bons.map((b) => `<tr>
-      <td><div class="num">${esc(b.bdc.Nom)}</div>${b.bdc.Numero_Chorus ? `<div class="small">${esc(b.bdc.Numero_Chorus)}</div>` : ""}
-        <div style="font-weight:500;margin-top:6px">${esc(b.personnes.map(personneNom).join(", ")) || '<span class="small">Aucun bénéficiaire</span>'}</div>
+      <td><div class="num">${esc(b.label)}</div>${b.sous ? `<div class="small">${esc(b.sous)}</div>` : ""}
+        ${b.a > -Infinity && b.z < Infinity ? `<div class="small">${ymLabel(b.a)} – ${ymLabel(b.z)}${b.pj ? " · PDF joint" : ""}</div>` : ""}
+        <div style="font-weight:500;margin-top:6px">${esc(b.personnes.map(personneNom).join(", ")) || '<span class="small">Aucune déclaration imputée</span>'}</div>
         ${canWrite ? `<div class="row-actions" style="margin-top:6px"><button data-edit-bon="${b.id}">Modifier</button></div>` : ""}</td>
-      <td>${esc(entrepriseNom(b.attributaire))}</td><td>${eur0(b.montant)}${b.bdc.Montant !== b.montant ? `<div class="small">sur ${eur0(b.bdc.Montant)}</div>` : ""}</td><td>${eur0(b.conso)}</td>
-      <td class="solde" style="${b.solde < 0 ? "color:var(--ko)" : ""}">${eur0(b.solde)}</td>
+      <td>${b.attributaire ? esc(entrepriseNom(b.attributaire)) : '<span class="small">À compléter</span>'}</td><td>${eur0(b.montant)}</td><td>${eur0(b.conso)}</td>
+      <td class="solde" style="${b.montant - b.conso < 0 ? "color:var(--ko)" : ""}">${eur0(b.montant - b.conso)}</td>
       <td><div class="pct">${pct(b.ratio)}</div><div class="bar ${b.ratio > 1 ? "over" : ""}"><div style="width:${Math.min(100, b.ratio * 100)}%"></div></div></td></tr>`).join("");
   const tM = sum(c.bons.map((b) => b.montant)), tC = sum(c.bons.map((b) => b.conso));
-  $("#bonsTable").innerHTML = `<thead><tr><th>Bon de commande /<br>bénéficiaire</th><th>Attributaire</th><th>Montant du bon<br>TTC (part startup)</th><th>Consommation<br>par le·les bénéficiaires<br>TTC</th><th>Solde restant TTC</th><th>Consommé</th></tr></thead>
-    <tbody>${tb || `<tr><td colspan="6" class="empty">Aucun bon de commande en cours pour cette startup.</td></tr>`}
+  $("#bonsTable").innerHTML = `<thead><tr><th>Bon de commande /<br>bénéficiaire</th><th>Attributaire</th><th>Montant du bon<br>TTC</th><th>Consommation<br>par le·les bénéficiaires<br>TTC</th><th>Solde restant TTC</th><th>Consommé</th></tr></thead>
+    <tbody>${tb || `<tr><td colspan="6" class="empty">Aucun bon de commande pour cette startup et cette période.</td></tr>`}
     ${c.bons.length ? `<tr class="sum"><td>Total · ${c.bons.length} bon${c.bons.length > 1 ? "s" : ""} en cours</td><td></td><td>${eur0(tM)}</td><td>${eur0(tC)}</td><td class="solde">${eur0(tM - tC)}</td><td class="pct">${tM ? pct(tC / tM) : "–"}</td></tr>` : ""}</tbody>`;
-  $("#bonsNotes").textContent = "Consommation cumulée de toutes les déclarations de la startup chez l'attributaire du bon, imputée d'abord sur le bon le plus ancien. Bons annulés, clôturés ou ventilations désactivées exclus.";
+  $("#bonsNotes").textContent = "Source : table Bons de commande startup. Le bon Produit consomme les déclarations des devs, designers et chargé·e·s de déploiement ; le bon Mentorat celles des coachs, entre les dates du bon (à défaut, les mois de son comité).";
 }
 
 /* ------------------------------ Écriture ------------------------------ */
@@ -637,7 +632,7 @@ function prestaRow(p = {}) {
 }
 $("#manageBtn").onclick = () => {
   const c = compute();
-  const roles = [...new Set(data.prestations.map((p) => p[CFG.COL_ROLE]).filter(Boolean))].sort();
+  const roles = [...new Set([...(data.cols?.prestations?.[CFG.COL_ROLE]?.choices || []), ...data.prestations.map((p) => p[CFG.COL_ROLE]).filter(Boolean)])];
   $("#rolesList").innerHTML = roles.map((r) => `<option value="${esc(r)}">`).join("");
   $("#prestaRows").replaceChildren(...c.team.map(prestaRow));
   $("#newPersonBox").style.display = "none";
@@ -645,6 +640,10 @@ $("#manageBtn").onclick = () => {
 };
 $("#addPrestaRow").onclick = () => $("#prestaRows").append(prestaRow());
 $("#prestaRows").addEventListener("change", (e) => {
+  // Le rôle détermine le marché : coach = Mentorat, sinon Réalisation (marché Produit)
+  if (e.target.dataset.f === CFG.COL_ROLE && e.target.value) {
+    e.target.closest("tr").querySelector('[data-f="Type_de_marche"]').value = CFG.ROLE_MENTORAT.test(e.target.value) ? "Mentorat" : "Realisation";
+  }
   if (e.target.dataset.f === "Prestataire") $("#newPersonBox").style.display = [...$("#prestaRows").querySelectorAll('[data-f="Prestataire"]')].some((s) => s.value === "new") ? "" : "none";
 });
 $("#prestaRows").addEventListener("click", (e) => { if (e.target.matches("[data-del]")) e.target.closest("tr").remove(); });
@@ -684,55 +683,11 @@ $("#savePresta").onclick = async () => {
 
 // Bons de commande
 let editingBon = null;
-function openBon(b) {
-  editingBon = b || null;
-  const ents = data.entreprises.map((x) => [x.id, x.Nom]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), "fr"));
-  $("#bonAttr").innerHTML = selectHtml(ents, b?.bdc.Attributaire);
-  const marches = [...new Set(["Produit 2026 - 2030", "Mentorat", "UGAP", "Hors marché", ...data.bdc.map((x) => x.Marche).filter(Boolean)])];
-  $("#bonMarche").innerHTML = selectHtml(marches.map((m) => [m, m]), b?.bdc.Marche || "Produit 2026 - 2030");
-  $("#bonDlgTitle").textContent = b ? `Modifier ${b.bdc.Nom}` : "Ajouter un bon de commande";
-  $("#bonNom").value = b?.bdc.Nom || "";
-  $("#bonChorus").value = b?.bdc.Numero_Chorus || "";
-  $("#bonMontant").value = b?.bdc.Montant ?? "";
-  $("#bonVentil").value = b?.montant ?? "";
-  ["#bonAttr", "#bonMarche", "#bonMontant"].forEach((s) => ($(s).disabled = !!b));
-  $("#bonEditNote").style.display = b ? "" : "none";
-  $("#delBon").style.display = b ? "" : "none";
-  $("#bonDlg").showModal();
-}
-$("#bonMontant").addEventListener("input", () => { if (!editingBon) $("#bonVentil").value = $("#bonMontant").value; });
 $("#addBonBtn").onclick = () => openNewBon();
 $("#bonsTable").addEventListener("click", (e) => {
   const id = e.target.dataset.editBon;
-  if (id) openBon(compute().bons.find((b) => b.id === +id));
+  if (id) openNewBon(compute().bons.find((b) => b.id === +id));
 });
-$("#saveBon").onclick = async () => {
-  const nom = $("#bonNom").value.trim();
-  if (!nom) { $("#bonNom").focus(); return; }
-  const ventil = Number($("#bonVentil").value || 0);
-  $("#bonDlg").close();
-  if (editingBon) {
-    return write([
-      ["UpdateRecord", CFG.T.bdc, editingBon.bdc.id, { Nom: nom, Numero_Chorus: $("#bonChorus").value.trim() }],
-      ["UpdateRecord", CFG.T.ventilations, editingBon.v.id, { Montant: ventil }],
-    ]);
-  }
-  const r = await write([["AddRecord", CFG.T.bdc, null, {
-    Nom: nom, Numero_Chorus: $("#bonChorus").value.trim(), Attributaire: +$("#bonAttr").value || 0,
-    Marche: $("#bonMarche").value, Montant: Number($("#bonMontant").value || 0),
-  }]]);
-  const bdcId = r?.retValues?.[0];
-  if (!bdcId) return;
-  const r2 = await write([["AddRecord", CFG.T.ventilations, null, { Bon_de_commande: bdcId, Produit: startupId, Montant: ventil, Desactivee: false }]]);
-  const vid = r2?.retValues?.[0];
-  // La liste Ventilations du BDC est une colonne saisie : on y ajoute la nouvelle ventilation
-  if (vid) await write([["UpdateRecord", CFG.T.bdc, bdcId, { Ventilations: ["L", vid] }]]);
-};
-$("#delBon").onclick = async () => {
-  if (!editingBon) return;
-  $("#bonDlg").close();
-  await write([["UpdateRecord", CFG.T.ventilations, editingBon.v.id, { Desactivee: true }]]);
-};
 // Fenêtre « Ajout d'un nouveau BDC » (maquette)
 // Liste déroulante à cases à cocher ; data-single = un seul choix possible
 function msInit(el, options, placeholder = "Sélectionner une option") {
@@ -754,28 +709,31 @@ function msInit(el, options, placeholder = "Sélectionner une option") {
   el.msValues = () => [...list.querySelectorAll("input:checked")].map((i) => i.value);
   setOpen(false);
 }
-const bdcCols = () => data.cols?.bdc || (data.bdc[0] ? colInfo(Object.keys(data.bdc[0])) : {});
-const bdcCol = (k) => CFG.BDC_COLS[k].find((c) => c in bdcCols()) || null;
-// Valeur au format attendu par le type de colonne Grist
-function toGrist(col, v) {
-  const t = bdcCols()[col]?.type || "Any";
-  if (Array.isArray(v)) return t === "ChoiceList" ? ["L", ...v] : v.join(", ");
-  if (/^Date/.test(t) && /^\d{4}-\d{2}-\d{2}$/.test(v)) { const [y, m, d] = v.split("-").map(Number); return Date.UTC(y, m - 1, d) / 1000; }
-  return v;
+function msSet(el, values) {
+  const vs = (values || []).map(String);
+  el.querySelectorAll(".ms-list input").forEach((i) => (i.checked = vs.includes(i.value)));
+  el.querySelector(".ms-list").dispatchEvent(new Event("change"));
 }
-function openNewBon() {
-  const cols = bdcCols();
-  const marcheChoices = cols.Marche?.choices?.length ? cols.Marche.choices
-    : [...new Set([...CFG.MARCHES_DEFAUT, ...data.bdc.map((x) => x.Marche).filter((m) => typeof m === "string" && m)])];
+const secToIso = (sec) => sec ? new Date(sec * 1000).toISOString().slice(0, 10) : "";
+const isoToSec = (iso) => { const [y, m, d] = iso.split("-").map(Number); return Date.UTC(y, m - 1, d) / 1000; };
+function openNewBon(b) {
+  editingBon = b || null;
+  const cols = data.cols?.bons || {};
+  const marcheChoices = cols.Marche?.choices?.length ? cols.Marche.choices : ["Produit", "Mentorat"];
   msInit($("#nbMarche"), marcheChoices.map((m) => [m, m]));
-  const ents = data.entreprises.map((x) => [x.id, x.Nom]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), "fr"));
+  // Seuls les attributaires dont le marché est en cours (on garde celui déjà choisi sur un bon existant)
+  const r = b?.row || {};
+  const ents = data.entreprises.filter((x) => !("Marche" in x) || x.Marche === CFG.MARCHE_EN_COURS || x.id === r.Attributaire)
+    .map((x) => [x.id, x.Nom]).sort((a, b) => String(a[1]).localeCompare(String(b[1]), "fr"));
   msInit($("#nbAttr"), ents);
-  const uo = bdcCol("uo"), debut = bdcCol("debut"), fin = bdcCol("fin");
-  msInit($("#nbUo"), ((uo && cols[uo].choices.length) ? cols[uo].choices : CFG.UO_DEFAUT).map((x) => [x, x]));
-  ["#nbNum", "#nbMontant", "#nbDebut", "#nbFin"].forEach((s) => ($(s).value = ""));
-  const missing = [[uo, "Type d’UO"], [debut, "Date de début"], [fin, "Date de fin"]].filter(([c]) => !c).map(([, l]) => l);
-  $("#nbWarn").hidden = !missing.length;
-  $("#nbWarn").textContent = missing.length ? `Pas de colonne correspondante dans ${CFG.T.bdc} pour : ${missing.join(", ")}. Ces champs ne seront pas enregistrés.` : "";
+  $("#nbUoField").hidden = true; // les UO découlent du marché : Produit = dev, design, déploiement ; Mentorat = coachs
+  $("#nbTitle").textContent = b ? "Modifier le BDC" : "Ajout d’un nouveau BDC";
+  $("#nbNum").value = r.Numero_BDC || "";
+  $("#nbMontant").value = b ? (r.Montant_TTC || "") : "";
+  $("#nbDebut").value = secToIso(r.Date_debut);
+  $("#nbFin").value = secToIso(r.Date_fin);
+  if (b) { msSet($("#nbMarche"), [r.Marche]); msSet($("#nbAttr"), [r.Attributaire]); }
+  $("#nbWarn").hidden = true;
   $("#nbErr").hidden = true;
   $("#newBonDlg").showModal();
   $("#nbNum").focus();
@@ -784,23 +742,16 @@ $("#nbForm").onsubmit = async (e) => {
   e.preventDefault();
   const num = $("#nbNum").value.trim(), marche = $("#nbMarche").msValues()[0], attr = +$("#nbAttr").msValues()[0] || 0;
   const montant = $("#nbMontant").value === "" ? NaN : Number($("#nbMontant").value);
-  const debut = $("#nbDebut").value, fin = $("#nbFin").value, uos = $("#nbUo").msValues();
+  const debut = $("#nbDebut").value, fin = $("#nbFin").value;
   const err = !num ? "Indiquez le n° du bon de commande." : !marche ? "Choisissez le marché concerné." : !attr ? "Choisissez l’attributaire."
     : !(montant > 0) ? "Indiquez un montant supérieur à 0." : (debut && fin && fin < debut) ? "La date de fin doit être après la date de début." : "";
   if (err) { $("#nbErr").textContent = err; $("#nbErr").hidden = false; return; }
-  const rec = { Nom: num, Attributaire: attr, Marche: toGrist("Marche", marche), Montant: montant };
-  const cD = bdcCol("debut"), cF = bdcCol("fin"), cU = bdcCol("uo");
-  if (cD && debut) rec[cD] = toGrist(cD, debut);
-  if (cF && fin) rec[cF] = toGrist(cF, fin);
-  if (cU && uos.length) rec[cU] = toGrist(cU, uos);
+  const rec = { Numero_BDC: num, Marche: marche, Attributaire: attr, Montant_TTC: montant,
+    Date_debut: debut ? isoToSec(debut) : null, Date_fin: fin ? isoToSec(fin) : null };
   $("#newBonDlg").close();
-  const r = await write([["AddRecord", CFG.T.bdc, null, rec]]);
-  const bdcId = r?.retValues?.[0];
-  if (!bdcId) return;
-  // Le bon est rattaché en entier à la startup affichée
-  const r2 = await write([["AddRecord", CFG.T.ventilations, null, { Bon_de_commande: bdcId, Produit: startupId, Montant: montant, Desactivee: false }]]);
-  const vid = r2?.retValues?.[0];
-  if (vid && "Ventilations" in bdcCols()) await write([["UpdateRecord", CFG.T.bdc, bdcId, { Ventilations: ["L", vid] }]]);
+  if (editingBon) return write([["UpdateRecord", CFG.T.bons, editingBon.id, rec]]);
+  // Nouveau bon : rattaché à la startup et au comité affichés
+  await write([["AddRecord", CFG.T.bons, null, { Startup: startupId, Comite: comiteId || compute().c?.id || 0, ...rec }]]);
 };
 
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
@@ -822,8 +773,8 @@ $("#exportBtn").onclick = () => {
     lines.push([n, r, a, "Jours facturés", ...j, sum(j)], [n, r, a, "Prestations TTC", ...pr, sum(pr)], [n, r, a, "Frais sans markup", ...f, sum(f)]);
   }
   lines.push(["", "", "", "Total TTC", ...c.monthTotals, c.totalConso]);
-  lines.push([], ["Bon de commande", "Attributaire", "Montant TTC (part startup)", "Consommation TTC", "Solde TTC", "Consommé"]);
-  for (const b of c.bons) lines.push([b.bdc.Nom, entrepriseNom(b.attributaire), b.montant, b.conso, b.solde, (b.ratio * 100).toFixed(1) + " %"]);
+  lines.push([], ["Bon de commande", "Attributaire", "Montant TTC", "Consommation TTC", "Solde TTC", "Consommé"]);
+  for (const b of c.bons) lines.push([b.label + " (" + b.marche + ")", b.attributaire ? entrepriseNom(b.attributaire) : "", b.montant, b.conso, b.solde, (b.ratio * 100).toFixed(1) + " %"]);
   const csv = "\ufeff" + lines.map((l) => l.map((v) => (typeof v === "number" ? String(Math.round(v * 100) / 100).replace(".", ",") : q(v))).join(";")).join("\r\n");
   const name = (byId("produits", startupId)?.Nom || "startup").replace(/\W+/g, "-");
   Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `suivi-budgetaire-${name}-${(c.c?.Nom || "").replace(/\W+/g, "-")}.csv` }).click();
