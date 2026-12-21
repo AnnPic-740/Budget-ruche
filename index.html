@@ -114,6 +114,7 @@
 
   /* Fenêtre « Ajout d'un nouveau BDC » */
   #newBonDlg { width: min(420px, 94vw); }
+  #prestaDlg { width: min(1040px, 96vw); }
   #newBonDlg .nb { padding: 32px 32px 28px; position: relative; }
   #newBonDlg h2 { color: var(--blue); font-size: 20px; margin: 0 0 24px; }
   #newBonDlg .close { position: absolute; top: 10px; right: 12px; }
@@ -200,9 +201,9 @@
 <dialog id="prestaDlg">
   <div class="dlg-head"><h2 style="margin:0">Gérer les prestataires</h2><button class="close" data-close aria-label="Fermer">×</button></div>
   <div class="dlg-body">
-    <p class="small" style="margin-top:0">Prestations de la startup affichée. Le TJM se saisit dans les déclarations mensuelles ; ici on gère qui travaille, pour quel attributaire, et avec quel markup.</p>
+    <p class="small" style="margin-top:0">Cochez « Retirer » pour sortir une personne de l'équipe : elle reste dans Grist avec ses déclarations (case « Retiré·e de l'équipe »). Prestations de la startup affichée. Le TJM se saisit dans les déclarations mensuelles ; ici on gère qui travaille, pour quel attributaire, et avec quel markup.</p>
     <table class="presta-table">
-      <thead><tr><th>Personne</th><th>Rôle</th><th>Attributaire</th><th>Type</th><th>Markup %</th><th>TJM HT (nouvelles décl.)</th><th>Fin</th><th></th></tr></thead>
+      <thead><tr><th title="Retirer de l'équipe">Retirer</th><th>Personne</th><th>Rôle</th><th>Attributaire</th><th>Type</th><th>Markup %</th><th>TJM HT (nouvelles décl.)</th><th>Fin</th><th></th></tr></thead>
       <tbody id="prestaRows"></tbody>
     </table>
     <button class="btn secondary" id="addPrestaRow" style="margin-top:12px">+ Ajouter une prestation</button>
@@ -267,6 +268,9 @@ const CFG = {
   // Case « Inactif » d'un bon : un bon supprimé depuis la page est masqué mais reste dans Grist.
   // Il continue d'absorber ses déclarations pour qu'elles ne se reportent pas sur les autres bons.
   COL_BON_INACTIF: "Inactif",
+  // Case « Retiré de l'équipe » d'une prestation (Table_Prestation) : la personne disparaît du bloc Équipe
+  // mais ses déclarations et son historique restent dans Grist et dans les totaux.
+  COL_PRESTA_RETIREE: "Retiree_de_l_equipe",
   // Valeurs proposées si les colonnes ne sont pas des listes de choix dans Grist
   UO_DEFAUT: ["Dev", "Data", "Design", "Chargé.e de déploiement"],
   // Valeur de Table_Entreprise.Marche pour les attributaires proposés à l'ajout d'un BDC
@@ -504,7 +508,11 @@ function compute() {
   bons.forEach((bn) => { bn.solde = bn.montant - bn.conso; bn.ratio = bn.montant ? bn.conso / bn.montant : 0; });
 
   const bonsVisibles = bons.filter((bn) => !bn.row[CFG.COL_BON_INACTIF]);
-  return { c, comites, months, team, decls, monthTotals, totalConso, totalJours, budget, budgetRow: b, projMois, reportPrec, prevC, bons: bonsVisibles, bonsInactifs: bons.length - bonsVisibles.length };
+  // Bloc Équipe : sans les prestations retirées. Tableau des déclarations : on garde une personne retirée
+  // si elle a des déclarations sur la période, pour que les lignes correspondent aux totaux.
+  const equipe = team.filter((p) => !p[CFG.COL_PRESTA_RETIREE]);
+  const lignesDecl = team.filter((p) => !p[CFG.COL_PRESTA_RETIREE] || decls.some((d) => d.Prestation === p.id));
+  return { c, comites, months, team: equipe, lignesDecl, decls, monthTotals, totalConso, totalJours, budget, budgetRow: b, projMois, reportPrec, prevC, bons: bonsVisibles, bonsInactifs: bons.length - bonsVisibles.length };
 }
 
 /* ------------------------------ Rendu ------------------------------ */
@@ -551,7 +559,7 @@ function render() {
   // Déclarations
   const frais = hasFrais();
   const head = `<thead><tr><th style="width:170px">Personne</th>${c.months.map((ym) => `<th>${ymLabel(ym)}</th>`).join("")}<th>Total ${c.months.length} mois</th></tr></thead>`;
-  const bodies = c.team.map((p) => {
+  const bodies = c.lignesDecl.map((p) => {
     const ds = c.months.map((ym) => c.decls.filter((d) => d.Prestation === p.id && declYM(d) === ym));
     const j = ds.map((l) => sum(l.map((d) => d.NB_jours)));
     const pr = ds.map((l) => sum(l.map(montantDecl)));
@@ -633,6 +641,7 @@ function prestaRow(p = {}) {
   const tr = document.createElement("tr");
   tr.dataset.id = p.id || "";
   tr.innerHTML = `
+    <td style="text-align:center">${p.id ? `<input type="checkbox" data-retire aria-label="Retirer ${esc(personneNom(p.Prestataire))} de l'équipe" style="width:18px;height:18px;accent-color:var(--blue)">` : ""}</td>
     <td><select data-f="Prestataire">${p.id ? "" : '<option value="">— choisir —</option><option value="new">+ Nouvelle personne</option>'}${selectHtml(persons, p.Prestataire)}</select></td>
     <td><input data-f="${CFG.COL_ROLE}" list="rolesList" value="${esc(p[CFG.COL_ROLE] || "")}" style="width:130px"></td>
     <td><select data-f="Attributaire"><option value=""></option>${selectHtml(ents, p.Attributaire)}</select></td>
@@ -659,6 +668,9 @@ $("#prestaRows").addEventListener("change", (e) => {
   }
   if (e.target.dataset.f === "Prestataire") $("#newPersonBox").style.display = [...$("#prestaRows").querySelectorAll('[data-f="Prestataire"]')].some((s) => s.value === "new") ? "" : "none";
 });
+$("#prestaRows").addEventListener("change", (e) => {
+  if (e.target.matches("[data-retire]")) e.target.closest("tr").style.opacity = e.target.checked ? .45 : 1;
+});
 $("#prestaRows").addEventListener("click", (e) => { if (e.target.matches("[data-del]")) e.target.closest("tr").remove(); });
 $("#savePresta").onclick = async () => {
   const updates = [], creations = [];
@@ -672,6 +684,8 @@ $("#savePresta").onclick = async () => {
       Date_fin: f("Date_fin") ? ymToSec(+f("Date_fin").slice(0, 4) * 12 + +f("Date_fin").slice(5, 7) - 1 + 1) - 86400 : null, // dernier jour du mois
     };
     const id = +tr.dataset.id;
+    // Case « Retirer » : la prestation est marquée retirée de l'équipe, rien n'est effacé
+    if (id && tr.querySelector("[data-retire]")?.checked) { updates.push(["UpdateRecord", CFG.T.prestations, id, { [CFG.COL_PRESTA_RETIREE]: true }]); continue; }
     if (id) {
       const old = byId("prestations", id);
       if (Object.keys(rec).some((k) => (old[k] ?? "") !== (rec[k] ?? ""))) updates.push(["UpdateRecord", CFG.T.prestations, id, rec]);
@@ -795,7 +809,7 @@ $("#exportBtn").onclick = () => {
   const c = compute();
   const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
   const lines = [["Personne", "Rôle", "Attributaire", "Ligne", ...c.months.map(ymLabel), "Total"]];
-  for (const p of c.team) {
+  for (const p of c.lignesDecl) {
     const ds = c.months.map((ym) => c.decls.filter((d) => d.Prestation === p.id && declYM(d) === ym));
     const j = ds.map((l) => sum(l.map((d) => d.NB_jours))), pr = ds.map((l) => sum(l.map(montantDecl))), f = ds.map((l) => sum(l.map(fraisDecl)));
     const n = personneNom(p.Prestataire), a = entrepriseNom(p.Attributaire);
