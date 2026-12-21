@@ -217,6 +217,11 @@
 <datalist id="rolesList"></datalist>
 
 <!-- Ajout d'un nouveau BDC (maquette) : Table_Bon_de_commande + ventilation sur la startup -->
+<dialog id="delBonDlg" style="width:min(420px,94vw)">
+  <div class="dlg-head"><h2 style="margin:0;font-size:18px">Archiver ce bon ?</h2><button class="close" data-close aria-label="Fermer">×</button></div>
+  <div class="dlg-body"><p id="delBonTxt" style="margin:0;font-size:14px"></p></div>
+  <div class="dlg-foot"><button class="btn secondary" data-close>Annuler</button><button class="btn" id="delBonOk">Archiver</button></div>
+</dialog>
 <dialog id="newBonDlg" aria-labelledby="nbTitle">
   <form class="nb" id="nbForm" novalidate>
     <button type="button" class="close" data-close aria-label="Fermer">×</button>
@@ -259,6 +264,9 @@ const CFG = {
   // Colonne de Bons_de_commande_startup listant les prestations cochées (Liste de références vers Table_Prestation).
   // Si des prestataires sont cochés, le bon ne consomme que leurs déclarations ; sinon, règle du marché ci-dessus.
   COL_BON_PRESTA: "Prestations",
+  // Case « Inactif » d'un bon : un bon supprimé depuis la page est masqué mais reste dans Grist.
+  // Il continue d'absorber ses déclarations pour qu'elles ne se reportent pas sur les autres bons.
+  COL_BON_INACTIF: "Inactif",
   // Valeurs proposées si les colonnes ne sont pas des listes de choix dans Grist
   UO_DEFAUT: ["Dev", "Data", "Design", "Chargé.e de déploiement"],
   // Valeur de Table_Entreprise.Marche pour les attributaires proposés à l'ajout d'un BDC
@@ -495,7 +503,8 @@ function compute() {
   });
   bons.forEach((bn) => { bn.solde = bn.montant - bn.conso; bn.ratio = bn.montant ? bn.conso / bn.montant : 0; });
 
-  return { c, comites, months, team, decls, monthTotals, totalConso, totalJours, budget, budgetRow: b, projMois, reportPrec, prevC, bons };
+  const bonsVisibles = bons.filter((bn) => !bn.row[CFG.COL_BON_INACTIF]);
+  return { c, comites, months, team, decls, monthTotals, totalConso, totalJours, budget, budgetRow: b, projMois, reportPrec, prevC, bons: bonsVisibles, bonsInactifs: bons.length - bonsVisibles.length };
 }
 
 /* ------------------------------ Rendu ------------------------------ */
@@ -570,14 +579,14 @@ function render() {
       <td><div class="num">${esc(b.label)}</div>${b.sous ? `<div class="small">${esc(b.sous)}</div>` : ""}
         ${b.a > -Infinity && b.z < Infinity ? `<div class="small">${ymLabel(b.a)} – ${ymLabel(b.z)}${b.pj ? " · PDF joint" : ""}</div>` : ""}
         <div style="font-weight:500;margin-top:6px">${esc(b.personnes.map(personneNom).join(", ")) || '<span class="small">Aucune déclaration imputée</span>'}</div>
-        ${canWrite ? `<div class="row-actions" style="margin-top:6px"><button data-edit-bon="${b.id}">Modifier</button></div>` : ""}</td>
+        ${canWrite ? `<div class="row-actions" style="margin-top:6px"><button data-edit-bon="${b.id}">Modifier</button>${b.ratio >= 1 ? ` · <button data-del-bon="${b.id}">Archiver</button>` : ""}</div>` : ""}</td>
       <td>${b.attributaire ? esc(entrepriseNom(b.attributaire)) : '<span class="small">À compléter</span>'}</td><td>${eur0(b.montant)}</td><td>${eur0(b.conso)}</td>
       <td class="solde" style="${b.montant - b.conso < 0 ? "color:var(--ko)" : ""}">${eur0(b.montant - b.conso)}</td>
       <td><div class="pct">${pct(b.ratio)}</div><div class="bar ${b.ratio > 1 ? "over" : ""}"><div style="width:${Math.min(100, b.ratio * 100)}%"></div></div></td></tr>`).join("");
   const tM = sum(c.bons.map((b) => b.montant)), tC = sum(c.bons.map((b) => b.conso));
   $("#bonsTable").innerHTML = `<thead><tr><th>Bon de commande /<br>bénéficiaire</th><th>Attributaire</th><th>Montant du bon<br>TTC</th><th>Consommation<br>par le·les bénéficiaires<br>TTC</th><th>Solde restant TTC</th><th>Consommé</th></tr></thead>
     <tbody>${tb || `<tr><td colspan="6" class="empty">Aucun bon de commande pour cette startup et cette période.</td></tr>`}
-    ${c.bons.length ? `<tr class="sum"><td>Total · ${c.bons.length} bon${c.bons.length > 1 ? "s" : ""} en cours</td><td></td><td>${eur0(tM)}</td><td>${eur0(tC)}</td><td class="solde">${eur0(tM - tC)}</td><td class="pct">${tM ? pct(tC / tM) : "–"}</td></tr>` : ""}</tbody>`;
+    ${c.bons.length ? `<tr class="sum"><td>Total · ${c.bons.length} bon${c.bons.length > 1 ? "s" : ""} en cours${c.bonsInactifs ? `<div class="small" style="font-weight:400">${c.bonsInactifs} bon${c.bonsInactifs > 1 ? "s" : ""} archivé${c.bonsInactifs > 1 ? "s" : ""}</div>` : ""}</td><td></td><td>${eur0(tM)}</td><td>${eur0(tC)}</td><td class="solde">${eur0(tM - tC)}</td><td class="pct">${tM ? pct(tC / tM) : "–"}</td></tr>` : ""}</tbody>`;
   $("#bonsNotes").textContent = "Source : table Bons de commande startup. Chaque bon consomme les déclarations des prestataires cochés, entre ses dates (à défaut, les mois de son comité). Sans prestataire coché : devs, designers et chargé·e·s de déploiement pour le bon Produit, coachs pour le bon Mentorat.";
 }
 
@@ -689,6 +698,14 @@ $("#savePresta").onclick = async () => {
 let editingBon = null;
 $("#addBonBtn").onclick = () => openNewBon();
 $("#bonsTable").addEventListener("click", (e) => {
+  const del = e.target.dataset.delBon;
+  if (del) {
+    const b = compute().bons.find((x) => x.id === +del);
+    $("#delBonTxt").textContent = `Le bon ${b.label} (consommé à ${pct(b.ratio)}) sera retiré de l’affichage. Il reste dans Grist, marqué « Inactif ».`;
+    $("#delBonOk").onclick = () => { $("#delBonDlg").close(); write([["UpdateRecord", CFG.T.bons, +del, { [CFG.COL_BON_INACTIF]: true }]]); };
+    $("#delBonDlg").showModal();
+    return;
+  }
   const id = e.target.dataset.editBon;
   if (id) openNewBon(compute().bons.find((b) => b.id === +id));
 });
