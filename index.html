@@ -115,6 +115,8 @@
   /* Fenêtre « Ajout d'un nouveau BDC » */
   #newBonDlg { width: min(420px, 94vw); }
   #prestaDlg { width: min(1040px, 96vw); }
+  #budgetDlg .nb { padding: 32px 32px 28px; position: relative; }
+  #budgetDlg .close { position: absolute; top: 10px; right: 12px; }
   #newBonDlg .nb { padding: 32px 32px 28px; position: relative; }
   #newBonDlg h2 { color: var(--blue); font-size: 20px; margin: 0 0 24px; }
   #newBonDlg .close { position: absolute; top: 10px; right: 12px; }
@@ -160,7 +162,7 @@
         <label for="periodSel">Période de suivi (comité)</label>
         <select id="periodSel" class="select"></select>
       </div>
-      <button class="btn secondary" id="exportBtn">Exporter</button>
+      <button class="btn" id="budgetBtn">Saisir le budget</button>
     </div>
   </header>
 
@@ -218,6 +220,22 @@
 <datalist id="rolesList"></datalist>
 
 <!-- Ajout d'un nouveau BDC (maquette) : Table_Bon_de_commande + ventilation sur la startup -->
+<!-- Saisie du budget validé en comité (table BDC-startup / Budgets_startup) -->
+<dialog id="budgetDlg" aria-labelledby="bgTitle" style="width:min(440px,94vw)">
+  <form class="nb" id="bgForm" novalidate>
+    <button type="button" class="close" data-close aria-label="Fermer">×</button>
+    <h2 id="bgTitle" style="color:var(--blue);font-size:20px;margin:0 0 6px">Budget validé en comité</h2>
+    <p class="small" id="bgStartup" style="margin:0 0 22px"></p>
+    <div class="nb-field"><label class="strong" for="bgComite">Comité</label><select id="bgComite" class="select" style="width:100%;min-width:0"></select></div>
+    <div class="nb-field"><label class="strong" for="bgProg">Programme</label><select id="bgProg" class="select" style="width:100%;min-width:0"></select></div>
+    <div class="nb-field"><label class="strong" for="bgMontant">Budget validé (TTC, €)</label><input id="bgMontant" type="number" step="0.01" min="0" inputmode="decimal"></div>
+    <div class="nb-field"><label for="bgDate">Date du comité</label><input id="bgDate" type="date"></div>
+    <div class="nb-field"><label for="bgComment">Commentaire</label><input id="bgComment" autocomplete="off"></div>
+    <p class="small" id="bgInfo" hidden></p>
+    <p class="nb-err" id="bgErr" role="alert" hidden></p>
+    <div class="nb-foot"><button type="submit" class="btn">Valider</button></div>
+  </form>
+</dialog>
 <dialog id="delBonDlg" style="width:min(420px,94vw)">
   <div class="dlg-head"><h2 style="margin:0;font-size:18px">Archiver ce bon ?</h2><button class="close" data-close aria-label="Fermer">×</button></div>
   <div class="dlg-body"><p id="delBonTxt" style="margin:0;font-size:14px"></p></div>
@@ -379,6 +397,7 @@ const demo = (() => {
   return {
     load: async () => ({ ...structuredClone(db), cols: {
       bons: { Marche: { type: "Choice", choices: ["Produit", "Mentorat"] } },
+      budgets: { Par_quel_prog: { type: "ChoiceList", choices: ["P215 - Ruche", "P215 - SSP", "P215 - SRH", "MTE"] } },
       prestations: { Role: { type: "Choice", choices: ["Coach.e", "Developpeur.euse", "Designer.euse", "Chargé.e de déploiement"] } },
     } }),
     apply: async (actions) => {
@@ -800,29 +819,57 @@ $("#nbForm").onsubmit = async (e) => {
 
 document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => b.closest("dialog").close()));
 
+// Saisie du budget validé en comité : une ligne de Budgets_startup par startup, comité et programme.
+// Si la ligne existe déjà, elle est mise à jour ; sinon elle est créée.
+function budgetRowFor() {
+  const prog = $("#bgProg").value;
+  return data.budgets.find((b) => b.Startup === startupId && b.Comite === +$("#bgComite").value
+    && (prog ? refList(b.Par_quel_prog).includes(prog) || b.Par_quel_prog === prog : !refList(b.Par_quel_prog).length));
+}
+function bgFill() {
+  const r = budgetRowFor();
+  $("#bgMontant").value = r ? (r.Budget_valide_comite ?? "") : "";
+  $("#bgDate").value = r ? secToIso(r.Date_du_dernier_comite) : "";
+  $("#bgComment").value = r ? (r.Commentaire || "") : "";
+  const autres = budgetsOf(startupId, +$("#bgComite").value).filter((x) => x !== r);
+  $("#bgInfo").hidden = false;
+  $("#bgInfo").textContent = (r ? "Ce budget existe déjà : il sera mis à jour. " : "Nouveau budget pour ce programme. ")
+    + (autres.length ? `Autres programmes sur ce comité : ${autres.map((x) => `${progLabel(x) || "sans programme"} (${eur0(x.Budget_valide_comite)})`).join(", ")}. Le budget affiché est la somme.` : "");
+  $("#bgErr").hidden = true;
+}
+$("#budgetBtn").onclick = () => {
+  const c = compute();
+  $("#bgStartup").textContent = byId("produits", startupId)?.Nom || "";
+  $("#bgComite").innerHTML = c.comites.map((x) => `<option value="${x.id}">${esc(x.Nom)}</option>`).join("");
+  $("#bgComite").value = c.c?.id ?? "";
+  const progs = data.cols?.budgets?.Par_quel_prog?.choices || [];
+  $("#bgProg").innerHTML = progs.map((x) => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+  const existant = budgetsOf(startupId, c.c?.id)[0];
+  if (existant && refList(existant.Par_quel_prog)[0]) $("#bgProg").value = refList(existant.Par_quel_prog)[0];
+  bgFill();
+  $("#budgetDlg").showModal();
+  $("#bgMontant").focus();
+};
+$("#bgComite").onchange = bgFill;
+$("#bgProg").onchange = bgFill;
+$("#bgForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const montant = $("#bgMontant").value === "" ? NaN : Number($("#bgMontant").value);
+  if (!(montant >= 0)) { $("#bgErr").textContent = "Indiquez le montant du budget validé."; $("#bgErr").hidden = false; return; }
+  const prog = $("#bgProg").value;
+  const rec = { Budget_valide_comite: montant, Commentaire: $("#bgComment").value.trim(),
+    Date_du_dernier_comite: $("#bgDate").value ? isoToSec($("#bgDate").value) : null };
+  const r = budgetRowFor();
+  $("#budgetDlg").close();
+  comiteId = +$("#bgComite").value;
+  await write([r ? ["UpdateRecord", CFG.T.budgets, r.id, rec]
+                 : ["AddRecord", CFG.T.budgets, null, { Startup: startupId, Comite: comiteId, Par_quel_prog: prog ? ["L", prog] : null, ...rec }]]);
+};
+
 // Sélecteurs
 $("#startupSel").onchange = (e) => { startupId = +e.target.value; render(); };
 $("#periodSel").onchange = (e) => { comiteId = +e.target.value; render(); };
 
-// Export CSV
-$("#exportBtn").onclick = () => {
-  const c = compute();
-  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = [["Personne", "Rôle", "Attributaire", "Ligne", ...c.months.map(ymLabel), "Total"]];
-  for (const p of c.lignesDecl) {
-    const ds = c.months.map((ym) => c.decls.filter((d) => d.Prestation === p.id && declYM(d) === ym));
-    const j = ds.map((l) => sum(l.map((d) => d.NB_jours))), pr = ds.map((l) => sum(l.map(montantDecl))), f = ds.map((l) => sum(l.map(fraisDecl)));
-    const n = personneNom(p.Prestataire), a = entrepriseNom(p.Attributaire);
-    const r = p[CFG.COL_ROLE] || "";
-    lines.push([n, r, a, "Jours facturés", ...j, sum(j)], [n, r, a, "Prestations TTC", ...pr, sum(pr)], [n, r, a, "Frais sans markup", ...f, sum(f)]);
-  }
-  lines.push(["", "", "", "Total TTC", ...c.monthTotals, c.totalConso]);
-  lines.push([], ["Bon de commande", "Attributaire", "Montant TTC", "Consommation TTC", "Solde TTC", "Consommé"]);
-  for (const b of c.bons) lines.push([b.label + " (" + b.marche + ")", b.attributaire ? entrepriseNom(b.attributaire) : "", b.montant, b.conso, b.solde, (b.ratio * 100).toFixed(1) + " %"]);
-  const csv = "\ufeff" + lines.map((l) => l.map((v) => (typeof v === "number" ? String(Math.round(v * 100) / 100).replace(".", ",") : q(v))).join(";")).join("\r\n");
-  const name = (byId("produits", startupId)?.Nom || "startup").replace(/\W+/g, "-");
-  Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: `suivi-budgetaire-${name}-${(c.c?.Nom || "").replace(/\W+/g, "-")}.csv` }).click();
-};
 
 /* ------------------------------ Démarrage ------------------------------ */
 function showBanner(html, err) {
