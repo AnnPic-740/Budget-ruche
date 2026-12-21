@@ -181,7 +181,7 @@
 
   <section>
     <h2>Déclarations mensuelles</h2>
-    <div class="sub" style="font-size:13.5px;color:#3a3a3a">Consultez les jours facturés et les frais sans markup pour chaque personne. <span class="small" id="editHint">Cliquez sur un nombre de jours pour le modifier.</span></div>
+    <div class="sub" style="font-size:13.5px;color:#3a3a3a">Consultez les jours facturés et les frais sans markup pour chaque personne. <span class="small" id="editHint">Cliquez sur un nombre de jours ou un montant de frais pour le modifier.</span></div>
     <div class="table-wrap"><table class="decl" id="declTable"></table></div>
     <div class="notes" id="declNotes"></div>
   </section>
@@ -386,7 +386,7 @@ const demo = (() => {
   const tjm = { 1: 600, 2: 700, 3: 650 };
   const jours = { 1: [2, 3, 2, 2, 3, 2], 2: [8, 9, 10, 8, 10, 9], 3: [4, 5, 4, 6, 4, 5] };
   let n = 1;
-  for (const [pid, js] of Object.entries(jours)) js.forEach((j, i) => db.suivi.push({ id: n++, Prestation: +pid, NB_jours: j, Mois: MOIS_FR[i], Annee: "2027", TJM: tjm[pid] }));
+  for (const [pid, js] of Object.entries(jours)) js.forEach((j, i) => db.suivi.push({ id: n++, Prestation: +pid, NB_jours: j, Mois: MOIS_FR[i], Annee: "2027", TJM: tjm[pid], Frais: 0 }));
   const keyOf = Object.fromEntries(Object.entries(CFG.T).map(([k, t]) => [t, k]));
   const formulas = () => db.suivi.forEach((d) => {
     const p = db.prestations.find((x) => x.id === d.Prestation);
